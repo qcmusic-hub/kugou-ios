@@ -186,6 +186,8 @@ final class Player: ObservableObject {
     private var artCache: [String: UIImage] = [:]
     /// 队列放到尾时的续歌方式（电台/私人 FM 用），返回新歌就接着放
     var refill: ((@escaping ([Song]) -> Void) -> Void)?
+    /// 云盘这类不走 /song/url 的歌：先解析好直链，下一次 load 直接用
+    private var directURL: String?
     private var refilling = false
     /// 上一次已经推给系统的歌词行，变了才刷新，省电也避开系统限流
     private var lastPushedLine = ""
@@ -256,6 +258,12 @@ final class Player: ObservableObject {
         queue.insert(contentsOf: add, at: min(index + 1, queue.count))
     }
 
+    /// 用外部直链播一首（云盘音乐 /user/cloud/url 拿到的地址）
+    func playDirect(_ song: Song, url: String, from: String = "云盘") {
+        directURL = url
+        play([song], at: 0, from: from)
+    }
+
     private func load() {
         let song = queue[index]
         current = song
@@ -282,6 +290,13 @@ final class Player: ObservableObject {
         if FileManager.default.fileExists(atPath: filePath) {
             loading = false
             startFile(URL(fileURLWithPath: filePath))
+            return
+        }
+        // 云盘等外部直链：不走 /song/url
+        if let direct = directURL, direct.hasPrefix("http"), let u = URL(string: direct) {
+            directURL = nil
+            loading = false
+            startFile(u)
             return
         }
         Api.shared.songUrl(hash: song.hash) { [weak self] url in

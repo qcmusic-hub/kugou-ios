@@ -28,6 +28,7 @@
 		0A174502FBD8AA659F92DC67 /* Features/Home/HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18A547F44E536F8A458AA57 /* Features/Home/HomeView.swift */; };
 		9E6308B789760A122C095733 /* Features/Home/ListenRadioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D07ED2B139B638A5DD979DDB /* Features/Home/ListenRadioView.swift */; };
 		5747DB6422E03215D4646B58 /* Features/Library/Downloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57C35D85262D8779FAD9B41E /* Features/Library/Downloads.swift */; };
+		C86331F4D00128998F830F23 /* Features/Library/MineExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19BAE9025F1AA76A9AB04804 /* Features/Library/MineExtras.swift */; };
 		D5329D8ED1F39ED8DE9A4DE4 /* Features/Library/MineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6077ECE379D07470E7147F02 /* Features/Library/MineView.swift */; };
 		52CA6AFACCFDA253221F972C /* Features/Player/LyricsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D5F4BB93D6348A6E86FEDB2 /* Features/Player/LyricsScreen.swift */; };
 		CBB45E664578C160A23927A9 /* Features/Player/NowPlaying.swift in Sources */ = {isa = PBXBuildFile; fileRef = 926C0C37DB17392BDBCF3464 /* Features/Player/NowPlaying.swift */; };
@@ -63,6 +64,7 @@
 		F18A547F44E536F8A458AA57 /* Features/Home/HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Home/HomeView.swift; sourceTree = "<group>"; };
 		D07ED2B139B638A5DD979DDB /* Features/Home/ListenRadioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Home/ListenRadioView.swift; sourceTree = "<group>"; };
 		57C35D85262D8779FAD9B41E /* Features/Library/Downloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Library/Downloads.swift; sourceTree = "<group>"; };
+		19BAE9025F1AA76A9AB04804 /* Features/Library/MineExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Library/MineExtras.swift; sourceTree = "<group>"; };
 		6077ECE379D07470E7147F02 /* Features/Library/MineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Library/MineView.swift; sourceTree = "<group>"; };
 		6D5F4BB93D6348A6E86FEDB2 /* Features/Player/LyricsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Player/LyricsScreen.swift; sourceTree = "<group>"; };
 		926C0C37DB17392BDBCF3464 /* Features/Player/NowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Player/NowPlaying.swift; sourceTree = "<group>"; };
@@ -119,6 +121,7 @@
 				F18A547F44E536F8A458AA57 /* Features/Home/HomeView.swift */,
 				D07ED2B139B638A5DD979DDB /* Features/Home/ListenRadioView.swift */,
 				57C35D85262D8779FAD9B41E /* Features/Library/Downloads.swift */,
+				19BAE9025F1AA76A9AB04804 /* Features/Library/MineExtras.swift */,
 				6077ECE379D07470E7147F02 /* Features/Library/MineView.swift */,
 				6D5F4BB93D6348A6E86FEDB2 /* Features/Player/LyricsScreen.swift */,
 				926C0C37DB17392BDBCF3464 /* Features/Player/NowPlaying.swift */,
@@ -239,6 +242,7 @@
 				0A174502FBD8AA659F92DC67 /* Features/Home/HomeView.swift in Sources */,
 				9E6308B789760A122C095733 /* Features/Home/ListenRadioView.swift in Sources */,
 				5747DB6422E03215D4646B58 /* Features/Library/Downloads.swift in Sources */,
+				C86331F4D00128998F830F23 /* Features/Library/MineExtras.swift in Sources */,
 				D5329D8ED1F39ED8DE9A4DE4 /* Features/Library/MineView.swift in Sources */,
 				52CA6AFACCFDA253221F972C /* Features/Player/LyricsScreen.swift in Sources */,
 				CBB45E664578C160A23927A9 /* Features/Player/NowPlaying.swift in Sources */,
@@ -349,14 +353,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 78;
+				CURRENT_PROJECT_VERSION = 80;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = KugouIOS/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.7.8;
+				MARKETING_VERSION = 0.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = top.cunc.kugouios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -369,14 +373,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 78;
+				CURRENT_PROJECT_VERSION = 80;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = KugouIOS/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.7.8;
+				MARKETING_VERSION = 0.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = top.cunc.kugouios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

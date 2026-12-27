@@ -28,6 +28,8 @@ struct HomeView: View {
     @State private var recSongs: [Song] = []
     /// 云端听歌历史里随机挑出的 30 首
     @State private var historySongs: [Song] = []
+    /// 继续播放（/lastest/songs/listen）
+    @State private var continueSongs: [Song] = []
     @State private var showBrush = false
     @State private var page = 1
     @State private var loading = false
@@ -73,6 +75,7 @@ struct HomeView: View {
     private var mainFeed: some View {
         VStack(alignment: .leading, spacing: 18) {
             bentoRow
+            if !continueSongs.isEmpty { continueSection }
             if !historySongs.isEmpty { forYouSection }
             if !rankTiles.isEmpty { rankSection }
             if !newAlbums.isEmpty { albumSection }
@@ -583,6 +586,29 @@ struct HomeView: View {
         }
     }
 
+    /// 继续播放：换设备后接着上次放的地方，最多露 5 首
+    private var continueSection: some View {
+        let picks = Array(continueSongs.prefix(5))
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionHead(title: "继续播放") {
+                NavigationLink(destination: StyleView(title: "继续播放", songs: continueSongs)) {
+                    HStack(spacing: 2) {
+                        Text("更多").font(.system(size: 12)).foregroundColor(T.dim)
+                        Image(systemName: "chevron.right").font(.system(size: 10)).foregroundColor(T.sub)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            VStack(spacing: 0) {
+                ForEach(Array(picks.enumerated()), id: \.element.id) { i, s in
+                    SongRow(song: s, index: i, songs: picks, source: "继续播放", large: true)
+                        .padding(.horizontal, 16)
+                }
+            }
+        }
+    }
+
     private var brushTeaser: some View {
         Button { showBrush = true } label: {
             VStack(alignment: .leading, spacing: 14) {
@@ -818,6 +844,9 @@ struct HomeView: View {
                 let pool = list.isEmpty ? store.recent : list
                 historySongs = Array(pool.shuffled().prefix(30))
             }
+        }
+        if continueSongs.isEmpty {
+            Api.shared.continuePlay { continueSongs = Array($0.prefix(20)) }
         }
             if newsByArea.isEmpty {
                 for area in newsAreas {

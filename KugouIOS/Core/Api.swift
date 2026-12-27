@@ -1287,6 +1287,101 @@ final class Api {
         }
     }
 
+    // MARK: - 我的 / 云盘 / 继续播放
+
+    /// 听歌排行：/user/listen → data.lists 是平铺的歌曲（带 listen_count），另有本周/累计次数
+    func listenRank(_ cb: @escaping ([Song], Int, Int) -> Void) {
+        get("/user/listen") { o in
+            let d = oval(o, "data")
+            let songs = jobjs(d, "lists").map { it in
+                Song(hash: sval(it, "hash", "hash_320", "hash_128"),
+                     name: sval(it, "name"),
+                     singer: sval(it, "singername", "author_name"),
+                     album: sval(it, "album_name"),
+                     duration: secOf(ival(it, "duration", "timelen")),
+                     cover: coverURL(sval(it, "image")),
+                     albumAudioId: sval(it, "album_audio_id"),
+                     mixSongId: sval(it, "album_audio_id"),
+                     albumId: "")
+            }.filter { !$0.hash.isEmpty }
+            cb(songs, ival(d, "total_week"), ival(d, "total_history"))
+        }
+    }
+
+    /// 听歌等级：/user/grade/info → 当前经验、升级所需、完成百分比
+    func userGrade(_ cb: @escaping (Int, Int, Int) -> Void) {
+        get("/user/grade/info") { o in
+            let d = oval(o, "data")
+            cb(ival(d, "p_current_point"), ival(d, "p_grade_point"), ival(d, "finish_percent"))
+        }
+    }
+
+    /// 会员信息：/user/vip/detail → 是否 VIP、类型、到期时间
+    func userVip(_ cb: @escaping (Bool, String, String) -> Void) {
+        get("/user/vip/detail") { o in
+            let d = oval(o, "data")
+            let isVip = ival(d, "is_vip") == 1
+            let type = ival(d, "vip_type")
+            let label: String
+            switch type {
+            case 1: label = "豪华 VIP"
+            case 2: label = "概念版 VIP"
+            default: label = isVip ? "VIP" : "普通用户"
+            }
+            cb(isVip, label, sval(d, "vip_end_time", "m_y_endtime"))
+        }
+    }
+
+    /// 继续播放：/lastest/songs/listen → 最近在其他设备/本机放过的歌
+    func continuePlay(_ cb: @escaping ([Song]) -> Void) {
+        get("/lastest/songs/listen") { o in
+            let songs = jobjs(oval(o, "data"), "songs").map { self.mapFlat($0) }
+                .filter { !$0.hash.isEmpty }
+            cb(songs)
+        }
+    }
+
+    /// 云盘列表：/user/cloud → name 形如「歌手 - 歌名.mp3」，没有封面
+    func cloudSongs(_ cb: @escaping ([Song]) -> Void) {
+        get("/user/cloud") { o in
+            var out: [Song] = []
+            var seen = Set<String>()
+            for it in jobjs(oval(o, "data"), "list") {
+                let hash = sval(it, "hash")
+                guard !hash.isEmpty, !seen.contains(hash) else { continue }
+                seen.insert(hash)
+                let full = sval(it, "name")
+                var singer = sval(it, "author_name")
+                var name = full
+                if let r = full.range(of: " - ") {
+                    if singer.isEmpty { singer = String(full[full.startIndex..<r.lowerBound]) }
+                    name = String(full[r.upperBound...])
+                }
+                let dot = name.lastIndex(of: ".")
+                if let dot = dot, name.count > 4 { name = String(name[name.startIndex..<dot]) }
+                out.append(Song(hash: hash,
+                                name: name,
+                                singer: singer,
+                                album: "云盘",
+                                duration: secOf(ival(it, "timelen")),
+                                cover: "",
+                                albumAudioId: "",
+                                albumId: ""))
+            }
+            cb(out)
+        }
+    }
+
+    /// 云盘播放地址：/user/cloud/url → data.url
+    func cloudURL(hash: String, _ cb: @escaping (String?) -> Void) {
+        guard !hash.isEmpty else { cb(nil); return }
+        get("/user/cloud/url", ["hash": hash]) { o in
+            let d = oval(o, "data")
+            let u = sval(d, "url", "backup_url")
+            cb(u.isEmpty ? nil : u)
+        }
+    }
+
     /// AI 推荐：/ai/recommend?album_audio_id=xxx → data.song_list，按当前歌曲给相近的歌
     func aiRecommend(albumAudioId: String, _ cb: @escaping ([Song]) -> Void) {
         guard !albumAudioId.isEmpty else { cb([]); return }

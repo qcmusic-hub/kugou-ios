@@ -8,6 +8,12 @@ struct MineView: View {
 
     @State private var mine: [Tile] = []
     @State private var loaded = false
+    @State private var gradePoint = 0
+    @State private var gradeNeed = 0
+    @State private var gradePercent = 0
+    @State private var vipLabel = ""
+    @State private var vipEnd = ""
+    @State private var statsLoaded = false
 
     private let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
@@ -27,6 +33,7 @@ struct MineView: View {
                     }
                     themeCard
                     hero
+                    statsCard
                     chipRows
                     recentBlock
                     mineBlock
@@ -40,6 +47,7 @@ struct MineView: View {
             .navigationBarHidden(true)
             .onAppear {
                 if store.loggedIn && !loaded { loadMine() }
+                if store.loggedIn && !statsLoaded { loadStats() }
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
@@ -73,6 +81,45 @@ struct MineView: View {
             .kCard(14)
         }
         .buttonStyle(.plain)
+    }
+
+    /// 听歌等级 / 会员状态：等级点券来自 /user/grade/info，会员来自 /user/vip/detail
+    private var statsCard: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Text("听歌等级")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(T.text)
+                Text(vipLabel.isEmpty ? "普通用户" : vipLabel)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(T.accentDeep)
+                    .padding(.horizontal, 8)
+                    .frame(height: 20)
+                    .background(T.accentSoft, in: Capsule())
+                Spacer(minLength: 0)
+                if gradePoint > 0 {
+                    Text("\(numText(gradePoint)) 经验")
+                        .font(.system(size: 11))
+                        .foregroundColor(T.dim)
+                }
+            }
+            ProgressView(value: Double(gradePercent), total: 100)
+                .tint(T.accent)
+            Text(statsDetail)
+                .font(.system(size: 10))
+                .foregroundColor(T.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .kCard(14)
+    }
+
+    private var statsDetail: String {
+        var parts: [String] = []
+        if gradeNeed > 0 { parts.append("本级 \(numText(gradeNeed)) 经验，已完成 \(gradePercent)%") }
+        if !vipEnd.isEmpty { parts.append("会员到期 \(vipEnd)") }
+        if parts.isEmpty { parts.append("登录后可以看到听歌等级与会员状态") }
+        return parts.joined(separator: " · ")
     }
 
     private var themeCard: some View {
@@ -192,6 +239,16 @@ struct MineView: View {
                 }
                 .buttonStyle(.plain)
             }
+            HStack(spacing: 8) {
+                NavigationLink(destination: ListeningRankView()) {
+                    mineChip("chart.line.uptrend.xyaxis", "听歌排行")
+                }
+                .buttonStyle(.plain)
+                NavigationLink(destination: CloudView()) {
+                    mineChip("cloud", "云盘")
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -298,6 +355,21 @@ struct MineView: View {
         Api.shared.myPlaylists { list in
             mine = list
             loaded = true
+        }
+    }
+
+    /// 听歌等级 + 会员状态（/user/grade/info、/user/vip/detail）
+    private func loadStats() {
+        guard !statsLoaded else { return }
+        statsLoaded = true
+        Api.shared.userGrade { point, need, percent in
+            gradePoint = point
+            gradeNeed = need
+            gradePercent = max(0, min(100, percent))
+        }
+        Api.shared.userVip { isVip, label, end in
+            vipLabel = isVip ? label : "普通用户"
+            vipEnd = end
         }
     }
 }
