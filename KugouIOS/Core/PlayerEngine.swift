@@ -188,6 +188,10 @@ final class Player: ObservableObject {
     var refill: ((@escaping ([Song]) -> Void) -> Void)?
     /// 云盘这类不走 /song/url 的歌：先解析好直链，下一次 load 直接用
     private var directURL: String?
+    /// 正在跳转：期间不写进度/歌词，等定位完成再回写
+    private var seeking = false
+    private var seekToken = 0
+    private var seekTimeout: DispatchWorkItem?
     private var refilling = false
     /// 上一次已经推给系统的歌词行，变了才刷新，省电也避开系统限流
     private var lastPushedLine = ""
@@ -266,6 +270,11 @@ final class Player: ObservableObject {
 
     private func load() {
         let song = queue[index]
+        // 换歌时清掉上一次跳转的挂起状态，避免新歌进度被冻住
+        seeking = false
+        seekToken += 1
+        seekTimeout?.cancel()
+        seekTimeout = nil
         current = song
         Store.shared.addRecent(song)
         loading = true
@@ -469,9 +478,8 @@ final class Player: ObservableObject {
     }
 
     func seek(to ratio: Double) {
-        guard let item = av.currentItem else { return }
-        var total = item.duration.seconds
-        if !total.isFinite || total <= 0 { total = Double(duration) }
+        guard av.currentItem != nil else { return }
+        let total = usableDuration()
         guard total > 0 else { return }
         let target = total * ratio
         performSeek(target: target, ratio: ratio)
@@ -479,37 +487,70 @@ final class Player: ObservableObject {
 
     /// 点击歌词行时跳转
     func seekTo(sec: Double) {
-        guard let item = av.currentItem else { return }
-        var total = item.duration.seconds
-        if !total.isFinite || total <= 0 { total = Double(duration) }
+        guard av.currentItem != nil else { return }
+        let total = usableDuration()
         guard total > 0 else { return }
         let t = min(max(sec, 0), total)
         performSeek(target: t, ratio: t / total)
     }
 
-    /// 统一跳转：先放开容差快速定位；歌词/进度不按目标值硬写，以播放器真实回读为准，偏差过大再细定位
-    private func performSeek(target: Double, ratio: Double) {
-        let tol = CMTime(seconds: 0.15, preferredTimescale: 600)
-        av.seek(to: CMTime(seconds: target, preferredTimescale: 600),
-                toleranceBefore: tol, toleranceAfter: tol) { [weak self] finished in
-            guard let self = self, finished else { return }
+    /// 时长：FLAC 远程流刚就绪时 item.duration 可能偏小甚至为 0，
+    /// 拿它去 clamp 会把「点 2:30 的歌」截到几十秒，听起来就是进度和声音对不上
+    private func usableDuration() -> Double {
+        let itemD = av.currentItem?.duration.seconds ?? 0
+        let known = Double(duration)
+        if itemD.isFinite, itemD > 0 { return max(itemD, known) }
+        return known > 0 ? known : 0
+    }
+
+    /// 统一跳转：一律零容差精确定位；跳转期间冻结进度/歌词回写，
+    /// 避免 FLAC 缓冲期 currentTime 还是旧值、界面先跳回去再被拉回
+    private func performSeek(target: Double, ratio: Double?) {
+        guard av.currentItem != nil else { return }
+        let total = usableDuration()
+        var t = max(0, target)
+        if total > 0 { t = min(t, total) }
+        let time = CMTime(seconds: t, preferredTimescale: 600)
+
+        seeking = true
+        seekToken += 1
+        let token = seekToken
+        seekTimeout = DispatchWorkItem { [weak self] in
+            guard let self = self, token == self.seekToken else { return }
+            self.seeking = false
+        }
+        if let w = seekTimeout { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: w) }
+
+        av.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+            guard let self = self, token == self.seekToken else { return }
             DispatchQueue.main.async {
-                // 进度条跟比例走；歌词/时间不硬写目标位置，等真实回读，避免 FLAC 定位缓冲期歌词先跑、声音后到
-                self.progress = ratio
-            }
-            // 0.25s 后回读真实位置：FLAC 远程流帧索引不全，落点可能偏；偏差过大再零容差细定位
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                guard let self = self, self.av.currentItem != nil else { return }
                 let now = self.av.currentTime().seconds
-                guard now.isFinite else { return }
-                if abs(now - target) > 0.35 {
-                    self.av.seek(to: CMTime(seconds: target, preferredTimescale: 600),
-                                 toleranceBefore: .zero, toleranceAfter: .zero)
+                if finished, now.isFinite, abs(now - t) <= 0.5 {
+                    self.commitSeek(now)
+                    return
                 }
-                self.rawTime = now
-                self.currentTime = Int(now)
+                // 远程 FLAC 偶发落点偏差：再精确跳一次，仍不准就以播放器真实位置为准，别硬写目标值
+                self.av.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] ok in
+                    guard let self = self, token == self.seekToken else { return }
+                    DispatchQueue.main.async {
+                        let real = self.av.currentTime().seconds
+                        self.commitSeek((ok && real.isFinite) ? real : t)
+                    }
+                }
             }
         }
+    }
+
+    private func commitSeek(_ now: Double) {
+        seeking = false
+        seekTimeout?.cancel()
+        seekTimeout = nil
+        let total = usableDuration()
+        if total > 0 {
+            progress = min(max(now / total, 0), 1)
+        }
+        rawTime = now
+        currentTime = Int(now)
     }
 
     private func startTimer() {
@@ -522,21 +563,24 @@ final class Player: ObservableObject {
             if let pending = self.pendingSeek {
                 let ready = item.status == .readyToPlay
                 let timedOut = Date() > (self.pendingSeekDeadline ?? Date())
-                if ready || timedOut {
-                    let tol = CMTime(seconds: 0.15, preferredTimescale: 600)
-                    self.av.seek(to: CMTime(seconds: pending, preferredTimescale: 600),
-                                 toleranceBefore: tol, toleranceAfter: tol)
+                if ready {
+                    self.pendingSeek = nil
+                    self.pendingSeekDeadline = nil
+                    self.performSeek(target: pending, ratio: nil)
+                } else if timedOut {
+                    // 一直没就绪就放弃这次预约：对着没就绪的 item 硬跳只会跳丢
                     self.pendingSeek = nil
                     self.pendingSeekDeadline = nil
                 }
             }
-            let total = item.duration.seconds
+            if self.seeking { return }
+            let total = self.usableDuration()
             let now = self.av.currentTime().seconds
-            guard total.isFinite, total > 0, now.isFinite else { return }
+            guard total > 0, now.isFinite else { return }
             self.progress = min(max(now / total, 0), 1)
             self.currentTime = Int(now)
             self.rawTime = now
-            self.duration = Int(total)
+            self.duration = Int(max(total, Double(self.current?.duration ?? 0)))
             let isPlaying = self.av.timeControlStatus == .playing
             if isPlaying != self.playing {
                 self.playing = isPlaying
