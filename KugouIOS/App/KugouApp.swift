@@ -7,6 +7,7 @@ import SwiftUIIntrospect
 struct KugouApp: App {
     @StateObject private var store = Store.shared
     @StateObject private var player = Player.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // 封面图缓存：内存 300 张 / 200MB，磁盘缓存由 Nuke 默认落在 Caches 目录
@@ -19,6 +20,11 @@ struct KugouApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(player)
+                // 锁屏 / 控制中心点回来（或被系统从后台拉起）时重新接管音频会话，
+                // 否则会话被降级后锁屏卡片会停在旧状态、再点也唤不回
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active { Player.shared.awaken() }
+                }
         }
     }
 }

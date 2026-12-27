@@ -583,9 +583,6 @@ final class Player: ObservableObject {
             // 缺了它，点锁屏 / 灵动岛卡片时可能唤不起本 App
             MPNowPlayingInfoPropertyExternalContentIdentifier: "kuge:\(s.hash)",
         ]
-        if let asset = URL(string: "kugemusic://song/\(s.hash)") {
-            info[MPNowPlayingInfoPropertyAssetURL] = asset
-        }
         if #available(iOS 13.0, *) {
             MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
         }
@@ -636,6 +633,15 @@ final class Player: ObservableObject {
         let line = lyricLine()
         if !force && line == lastPushedLine { return }
         lastPushedLine = line
+        updateNowPlaying()
+    }
+
+    /// 回到前台 / 被锁屏卡片拉起时，重新接管音频会话并把锁屏信息刷一遍
+    func awaken() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        guard current != nil else { return }
+        lastPushedLine = ""
         updateNowPlaying()
     }
 }
