@@ -336,7 +336,8 @@ final class Api {
             cb(nil)
             return
         }
-        var req = URLRequest(url: url)
+        // 无损转码首次要现下载 + ffmpeg 编码，给足超时
+        var req = URLRequest(url: url, timeoutInterval: 120)
         if !cookie.isEmpty {
             // 上游有些接口（如 /user/history）只认 Header 里的 Cookie，塞 query 会 20017/502，
             // 所以两个头都带上
@@ -589,6 +590,20 @@ final class Api {
         default: chain = ["flac", "320", "128"]
         }
         tryQuality(hash, chain, 0, cb)
+    }
+
+    /// 无损转码：服务端用 ffmpeg 把 FLAC 转成 ALAC(MP4)，带完整索引，定位才准
+    /// 返回可直接播放的绝对地址；失败返回 nil，调用方退回原链路
+    func transcodedURL(hash: String, _ cb: @escaping (String?) -> Void) {
+        guard !hash.isEmpty else { cb(nil); return }
+        get("/transcode/prepare", ["hash": hash, "quality": "flac"]) { o in
+            guard let o = o else { cb(nil); return }
+            let ok = (o["ok"] as? Bool) ?? (ival(o, "ok") == 1)
+            var u = sval(o, "url")
+            guard ok, !u.isEmpty else { cb(nil); return }
+            if u.hasPrefix("/") { u = Store.shared.baseUrl + u }
+            cb(u)
+        }
     }
 
     private func tryQuality(_ hash: String, _ chain: [String], _ at: Int, _ cb: @escaping (String?) -> Void) {
