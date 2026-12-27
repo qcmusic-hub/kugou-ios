@@ -488,11 +488,10 @@ struct HomeView: View {
     private var bentoRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                NavigationLink(destination: StyleView(title: recTitle.isEmpty ? "猜你喜欢" : recTitle,
-                                                      songs: recSongs)) {
+                NavigationLink(destination: ListenRadioView()) {
                     bentoBig(title: "猜你喜欢",
-                             sub: recSongs.first.map { "\($0.name) · \($0.singer)" }
-                                  ?? (recTitle.isEmpty ? "按口味推荐" : recTitle),
+                             sub: recSongs.isEmpty ? "红心 / 小众 / 场景电台"
+                                  : "红心 Radio · 播完自动续",
                              cover: recSongs.first?.cover ?? "",
                              tint: T.accentDeep, icon: "hand.thumbsup.fill")
                 }

@@ -31,6 +31,14 @@ struct StyleTagGroup: Identifiable, Hashable {
     var tags: [StyleTag]
 }
 
+/// 免费听场景（热门 / 专注 / 运动 / 睡前…），红心Radio、小众Radio 的 tagid 是负值
+struct AiScene: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var tagid: Int
+    var icon: String
+}
+
 /// 新歌速递地区分组
 enum NewSongArea: String, CaseIterable, Identifiable {
     case chinese, eu, korea, japan, all
@@ -1228,6 +1236,54 @@ final class Api {
     func aiFreeRadio(_ cb: @escaping ([Song]) -> Void) {
         get("/ai/free/radio/song") { o in
             cb(self.songList(jobjs(oval(o, "data"), "song_list")) { self.mapFlat($0) })
+        }
+    }
+
+    /// 红心 / 小众 Radio：mode=normal|small；action=login 拿首批，action=play 带上一首续一批
+    func aiRadioSongs(mode: String,
+                      action: String = "login",
+                      last: Song? = nil,
+                      playtime: Int = 0,
+                      remain: Int = 0,
+                      curMark: String = "",
+                      _ cb: @escaping ([Song], String) -> Void) {
+        var q = ["mode": mode, "action": action, "remain_songcnt": "\(remain)"]
+        if let s = last, !s.hash.isEmpty {
+            q["hash"] = s.hash.lowercased()
+            if !s.albumAudioId.isEmpty { q["songid"] = s.albumAudioId }
+            q["playtime"] = "\(playtime)"
+        }
+        if !curMark.isEmpty { q["cur_mark"] = curMark }
+        get("/ai/free/radio/song", q) { o in
+            let d = oval(o, "data")
+            cb(self.songList(jobjs(d, "song_list")) { self.mapFlat($0) }, sval(d, "cur_mark"))
+        }
+    }
+
+    /// 免费听场景列表：/ai/free/scene → scenes[]（tagid 为负的红心 / 小众不在这里取歌）
+    func aiScenes(_ cb: @escaping ([AiScene]) -> Void) {
+        get("/ai/free/scene") { o in
+            var out: [AiScene] = []
+            for s in jobjs(oval(o, "data"), "scenes") {
+                let name = sval(s, "scene_name")
+                guard !name.isEmpty else { continue }
+                let id = sval(s, "scene_id")
+                out.append(AiScene(id: id.isEmpty ? name : id,
+                                   name: name,
+                                   tagid: ival(s, "tagid"),
+                                   icon: coverURL(sval(s, "icon_url", "home_icon_url"))))
+            }
+            cb(out)
+        }
+    }
+
+    /// 场景取歌：/ai/free/scene/song?tagid=&pagesize=，服务端按游标推进，is_end=1 表示没更多了
+    func aiSceneSongs(tagid: Int, pagesize: Int = 6, _ cb: @escaping ([Song], Bool) -> Void) {
+        guard tagid > 0 else { cb([], true); return }
+        get("/ai/free/scene/song", ["tagid": "\(tagid)", "pagesize": "\(pagesize)"]) { o in
+            let d = oval(o, "data")
+            let songs = self.songList(jobjs(d, "list")) { self.mapFlat($0) }
+            cb(songs, ival(d, "is_end") == 1)
         }
     }
 
