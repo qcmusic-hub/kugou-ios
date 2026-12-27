@@ -18,6 +18,9 @@ struct HomeView: View {
     @State private var newAlbums: [Album] = []
     @State private var styleTitle = ""
     @State private var styleSongs: [Song] = []
+    @State private var styleGroups: [StyleTagGroup] = []
+    @State private var stylePicked: Set<String> = []
+    @State private var showStylePicker = false
     @State private var fmList: [FmChannel] = []
     @State private var chan = 0
     @State private var hotWord = ""
@@ -48,6 +51,9 @@ struct HomeView: View {
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .fullScreenCover(isPresented: $showBrush) { BrushView() }
+        .sheet(isPresented: $showStylePicker) {
+            StyleTagSheet(groups: styleGroups, picked: $stylePicked) { applyStyle() }
+        }
     }
 
     @ViewBuilder
@@ -674,39 +680,58 @@ struct HomeView: View {
     // MARK: 数据
 
     private var styleSection: some View {
-        NavigationLink(destination: StyleView(title: styleTitle, songs: styleSongs)) {
-            HStack(spacing: 13) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(T.brandGradient)
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .frame(width: 62, height: 62)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("风格推荐")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(T.accentDeep)
-                    Text(styleTitle.isEmpty ? "为你挑的风格" : styleTitle)
-                        .font(.system(size: 17, weight: .heavy))
-                        .foregroundColor(T.text)
-                        .lineLimit(1)
-                    Text("\(styleSongs.count) 首 · 按语种与心情挑的")
-                        .font(.system(size: 11))
+        HStack(spacing: 10) {
+            NavigationLink(destination: StyleView(title: styleTitle, songs: styleSongs)) {
+                HStack(spacing: 13) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(T.brandGradient)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    .frame(width: 62, height: 62)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("风格推荐")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(T.accentDeep)
+                        Text(styleTitle.isEmpty ? "为你挑的风格" : styleTitle)
+                            .font(.system(size: 17, weight: .heavy))
+                            .foregroundColor(T.text)
+                            .lineLimit(1)
+                        Text("\(styleSongs.count) 首 · 点「换风格」可自己挑")
+                            .font(.system(size: 11))
+                            .foregroundColor(T.sub)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(T.sub)
-                        .lineLimit(1)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(T.sub)
+                .contentShape(Rectangle())
             }
-            .padding(14)
-            .background(T.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T.line, lineWidth: 1))
-            .padding(.horizontal, 16)
+            .buttonStyle(.plain)
+
+            Button {
+                showStylePicker = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("换风格")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .foregroundColor(T.accentDeep)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(T.accentSoft, in: Capsule())
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .padding(14)
+        .background(T.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T.line, lineWidth: 1))
+        .padding(.horizontal, 16)
     }
 
     private var fmSection: some View {
@@ -769,10 +794,10 @@ struct HomeView: View {
             Api.shared.newAlbums { newAlbums = $0 }
         }
         if styleSongs.isEmpty {
-            Api.shared.styleRecommend { title, list in
-                styleTitle = title
-                styleSongs = list
+            if stylePicked.isEmpty {
+                stylePicked = Set(store.styleTags.split(separator: ",").map(String.init))
             }
+            loadStyle(store.styleTags)
         }
         if recSongs.isEmpty {
             // 猜你喜欢改走红心电台：/ai/free/radio/song
@@ -805,6 +830,21 @@ struct HomeView: View {
             tiles = list
             end = list.count < 12
         }
+    }
+
+    /// 按选中的标签拉风格推荐；tagids 为空时接口给默认（华语流行）
+    private func loadStyle(_ tagids: String) {
+        Api.shared.styleRecommend(tagids: tagids) { title, list, groups in
+            styleTitle = title
+            styleSongs = list
+            if !groups.isEmpty { styleGroups = groups }
+        }
+    }
+
+    /// 面板里点「用这个」：存下来并重新拉歌
+    private func applyStyle() {
+        store.styleTags = stylePicked.sorted().joined(separator: ",")
+        loadStyle(store.styleTags)
     }
 
     private func loadMorePlaylists() {
@@ -1011,5 +1051,96 @@ struct DailyView: View {
         )
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
+    }
+}
+
+// MARK: - 风格推荐：自己挑标签
+
+/// 半屏面板：风格 / 语种 / 心情 / 场景，最多选 3 个标签
+struct StyleTagSheet: View {
+    let groups: [StyleTagGroup]
+    @Binding var picked: Set<String>
+    var onApply: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    private let limit = 3
+
+    var body: some View {
+        NavigationView {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("挑风格、语种、心情或场景，最多 \(limit) 个。选完点「用这个」重新拉一批歌，下次打开还是这套。")
+                        .font(.system(size: 12))
+                        .foregroundColor(T.dim)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if groups.isEmpty {
+                        Hint(text: "标签还没加载出来，回首页等一下再试")
+                    }
+
+                    ForEach(groups) { g in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(g.name)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(T.text)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)],
+                                      alignment: .leading, spacing: 8) {
+                                ForEach(g.tags) { t in
+                                    tagChip(t)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, 24)
+            }
+            .background(T.bg.ignoresSafeArea())
+            .navigationTitle("挑个风格")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("恢复默认") {
+                        picked = []
+                        onApply()
+                        dismiss()
+                    }
+                    .foregroundColor(T.dim)
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("用这个") {
+                        onApply()
+                        dismiss()
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(T.accent)
+                }
+            }
+        }
+        .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    @ViewBuilder
+    private func tagChip(_ t: StyleTag) -> some View {
+        let on = picked.contains(t.id)
+        Button {
+            if on {
+                picked.remove(t.id)
+            } else if picked.count < limit {
+                picked.insert(t.id)
+            }
+        } label: {
+            Text(t.name)
+                .font(.system(size: 12.5, weight: on ? .semibold : .regular))
+                .foregroundColor(on ? .white : T.text)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
+                .background(on ? T.accent : T.fill, in: Capsule())
+                .overlay(Capsule().stroke(on ? Color.clear : T.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .opacity(!on && picked.count >= limit ? 0.45 : 1)
     }
 }

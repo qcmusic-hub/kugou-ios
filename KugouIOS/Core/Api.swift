@@ -18,6 +18,19 @@ struct Song: Identifiable, Equatable, Codable {
     var id: String { hash }
 }
 
+/// 风格推荐里的一个可选标签（S14 华语流行 / L3 日语 / M5 放松 / C8 跑步&骑行…）
+struct StyleTag: Identifiable, Hashable {
+    var id: String
+    var name: String
+}
+
+/// 标签分组：风格 / 语种 / 心情 / 场景
+struct StyleTagGroup: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var tags: [StyleTag]
+}
+
 /// 新歌速递地区分组
 enum NewSongArea: String, CaseIterable, Identifiable {
     case chinese, eu, korea, japan, all
@@ -1253,12 +1266,31 @@ final class Api {
     }
 
     /// 风格推荐：/everyday/style/recommend → 风格名 + 30 首
-    func styleRecommend(_ cb: @escaping (String, [Song]) -> Void) {
-        get("/everyday/style/recommend") { o in
+    /// tagids 传空时接口给默认标签（华语流行），传 S14、L3、M5 这类 id 可自选
+    func styleRecommend(tagids: String = "",
+                        _ cb: @escaping (String, [Song], [StyleTagGroup]) -> Void) {
+        var q: [String: String] = [:]
+        if !tagids.isEmpty { q["tagids"] = tagids }
+        get("/everyday/style/recommend", q) { o in
             let d = oval(o, "data")
             let songs = self.songList(jobjs(d, "song_list")) { self.mapFlat($0) }
-            cb(sval(d, "title"), songs)
+            var groups: [StyleTagGroup] = []
+            for g in jobjs(d, "tag_info") {
+                let name = sval(g, "name")
+                let tags = jobjs(g, "child").map {
+                    StyleTag(id: sval($0, "id"), name: sval($0, "name"))
+                }.filter { !$0.id.isEmpty && !$0.name.isEmpty }
+                guard !tags.isEmpty else { continue }
+                groups.append(StyleTagGroup(id: name.isEmpty ? "\(groups.count)" : name,
+                                            name: name, tags: tags))
+            }
+            cb(sval(d, "title"), songs, groups)
         }
+    }
+
+    /// 老调用点用的便捷版，只要风格名和歌
+    func styleRecommend(_ cb: @escaping (String, [Song]) -> Void) {
+        styleRecommend(tagids: "") { title, songs, _ in cb(title, songs) }
     }
 
     /// 电台频道：/fm/class → 各分类下的频道（图 + 名称 + 频道歌曲）

@@ -39,6 +39,10 @@ final class Store: ObservableObject {
     @Published var searchHistory: [String] {
         didSet { d.set(searchHistory, forKey: "searchHistory") }
     }
+    /// 风格推荐选中的标签（形如 S14,L3,M5），空字符串表示用接口默认
+    @Published var styleTags: String {
+        didSet { d.set(styleTags, forKey: "styleTags") }
+    }
 
     @Published var recent: [Song] {
         didSet { d.set(Store.encodeSongs(recent), forKey: "recentSongs") }
@@ -62,6 +66,7 @@ final class Store: ObservableObject {
         favHashes = d.stringArray(forKey: "favHashes") ?? []
         favPlaylists = Store.decodeFavPl(d.string(forKey: "favPlaylists") ?? "")
         searchHistory = d.stringArray(forKey: "searchHistory") ?? []
+        styleTags = d.string(forKey: "styleTags") ?? ""
         recent = Store.decodeSongs(d.string(forKey: "recentSongs") ?? "")
         // 沙盒路径每次安装都会变，启动时按 hash 重新算；文件不在了就当没下过
         downloads = Store.decodeSongs(d.string(forKey: "downloadSongs") ?? "").compactMap { s -> Song? in
