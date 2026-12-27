@@ -198,12 +198,6 @@ final class Player: ObservableObject {
     private var cachingHash: String?
     /// 落盘期间又点的目标位置，落完直接跳到这里
     private var pendingAfterCache: Double?
-    /// 当前这首已经换成转码后的 ALAC 流（定位精确）
-    private var transcodedMode = false
-    /// 正在请求服务端转码
-    private var transcoding = false
-    /// 转码不可用，别再反复试
-    private var transcodeFailed = false
     private var refilling = false
     /// 上一次已经推给系统的歌词行，变了才刷新，省电也避开系统限流
     private var lastPushedLine = ""
@@ -288,9 +282,6 @@ final class Player: ObservableObject {
         seekTimeout?.cancel()
         seekTimeout = nil
         streamURL = nil
-        transcodedMode = false
-        transcoding = false
-        transcodeFailed = false
         current = song
         Store.shared.addRecent(song)
         loading = true
@@ -533,13 +524,6 @@ final class Player: ObservableObject {
     /// 避免 FLAC 缓冲期 currentTime 还是旧值、界面先跳回去再被拉回
     private func performSeek(target: Double, ratio: Double?) {
         guard av.currentItem != nil else { return }
-        // 无损流在 AVPlayer 里只能按稀疏 seektable 取整落点，永远差一截。
-        // 第一次跳转时让服务器用 ffmpeg 转成 ALAC(MP4)（带完整 sample table），
-        // 之后这首歌的定位就是帧级的
-        if losslessMode, !transcodedMode, !transcodeFailed, !transcoding, let song = current {
-            startTranscodeSeek(song: song, target: max(0, target))
-            return
-        }
         let total = usableDuration()
         var t = max(0, target)
         if total > 0 { t = min(t, total) }
@@ -577,38 +561,6 @@ final class Player: ObservableObject {
     /// 无损/自动音质：都可能拿到 FLAC 流，定位走本地缓存才准
     private var losslessMode: Bool {
         Store.shared.quality == "flac" || Store.shared.quality == "auto"
-    }
-
-    /// 无损跳转：先让服务端 ffmpeg 把 FLAC 转成 ALAC(MP4)，再在这个流上精确定位。
-    /// 首次会等几秒（服务端下载 + 编码，之后同曲命中缓存秒回）。
-    private func startTranscodeSeek(song: Song, target: Double) {
-        transcoding = true
-        loading = true
-        seeking = true
-        let wasPlaying = playing
-        Api.shared.transcodedURL(hash: song.hash) { [weak self] url in
-            guard let self = self else { return }
-            DispatchQueue.main.async {
-                self.transcoding = false
-                self.loading = false
-                guard let url = url, let u = URL(string: url), self.current?.hash == song.hash else {
-                    // 转码不可用：退回原流做普通定位，并且不再反复尝试
-                    self.transcodeFailed = true
-                    self.seeking = false
-                    self.performSeek(target: target, ratio: nil)
-                    return
-                }
-                self.transcodedMode = true
-                self.seeking = false
-                self.av.replaceCurrentItem(with: AVPlayerItem(url: u))
-                if wasPlaying {
-                    self.av.play()
-                    self.playing = true
-                    self.startTimer()
-                }
-                self.performSeek(target: target, ratio: nil)
-            }
-        }
     }
 
     private func commitSeek(_ now: Double) {

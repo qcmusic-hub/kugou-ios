@@ -133,6 +133,12 @@ struct CommentItem: Identifiable {
     var content: String
     var time: String
     var likes: String
+    /// 评论里的图片（有些歌没有）
+    var images: [String] = []
+    /// 地区（location 或 extdata.city）
+    var region: String = ""
+    /// 等级/会员角标，例如 Lv.5 / VIP
+    var level: String = ""
     /// 楼层评论用：评论 id / 资源 code / 回复数
     var tid: String = ""
     var code: String = ""
@@ -592,20 +598,6 @@ final class Api {
         tryQuality(hash, chain, 0, cb)
     }
 
-    /// 无损转码：服务端用 ffmpeg 把 FLAC 转成 ALAC(MP4)，带完整索引，定位才准
-    /// 返回可直接播放的绝对地址；失败返回 nil，调用方退回原链路
-    func transcodedURL(hash: String, _ cb: @escaping (String?) -> Void) {
-        guard !hash.isEmpty else { cb(nil); return }
-        get("/transcode/prepare", ["hash": hash, "quality": "flac"]) { o in
-            guard let o = o else { cb(nil); return }
-            let ok = (o["ok"] as? Bool) ?? (ival(o, "ok") == 1)
-            var u = sval(o, "url")
-            guard ok, !u.isEmpty else { cb(nil); return }
-            if u.hasPrefix("/") { u = Store.shared.baseUrl + u }
-            cb(u)
-        }
-    }
-
     private func tryQuality(_ hash: String, _ chain: [String], _ at: Int, _ cb: @escaping (String?) -> Void) {
         if at >= chain.count {
             cb(nil)
@@ -933,21 +925,55 @@ final class Api {
         let list = raw.map { it -> CommentItem in
             var when_ = sval(it, "addtime")
             if when_.count > 10 { when_ = String(when_.prefix(10)) }
-            let where_ = sval(it, "location")
-            if !where_.isEmpty {
-                when_ = when_.isEmpty ? where_ : when_ + " · " + where_
+            var where_ = sval(it, "location")
+            if where_.isEmpty, let ext = it["extdata"] as? String,
+               let d = try? JSONSerialization.jsonObject(with: Data(ext.utf8)) as? JO {
+                where_ = sval(d, "city")
             }
             let replies = ival(it, "reply_num")
             if replies > 0 {
                 when_ = when_.isEmpty ? "\(replies) 条回复" : when_ + " · \(replies) 条回复"
             }
             let likes = ival(oval(it, "like"), "count", "likenum")
+            // 图片评论：上游有时给 pics/images 数组，有时在正文里塞 [img:url]
+            var pics: [String] = []
+            for key in ["pics", "images", "imgs", "pic_list", "picture_list"] {
+                for v in jobjs(it, key) {
+                    let u = sval(v, "url", "pic", "img", "src")
+                    if u.hasPrefix("http") { pics.append(coverURL(u)) }
+                }
+                if let arr = it[key] as? [String] {
+                    pics.append(contentsOf: arr.filter { $0.hasPrefix("http") }.map { coverURL($0) })
+                }
+            }
+            var text = sval(it, "content")
+            if let re = try? NSRegularExpression(pattern: "\\[img:([^\\]]+)\\]") {
+                let ns = text as NSString
+                for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+                    let u = ns.substring(with: m.range(at: 1))
+                    if u.hasPrefix("http") { pics.append(coverURL(u)) }
+                    text = ns.replacingCharacters(in: m.range, with: "")
+                }
+            }
+            for key in ["pic", "image", "img"] {
+                if let u = it[key] as? String, u.hasPrefix("http") { pics.append(coverURL(u)) }
+            }
+            var seenPic = Set<String>()
+            pics = pics.filter { seenPic.insert($0).inserted }
+
+            let svip = ival(it, "svip_level")
+            let vip = ival(it, "vip_type")
+            let level = svip > 0 ? "Lv.\(svip)" : (vip > 0 ? "VIP" : "")
+
             return CommentItem(
                 user: sval(it, "user_name"),
                 avatar: coverURL(sval(it, "user_pic", "cover"), size: "120"),
-                content: sval(it, "content"),
+                content: text,
                 time: when_,
                 likes: likes > 0 ? numText(likes) : "",
+                images: pics,
+                region: where_,
+                level: level,
                 tid: sval(it, "id", "tid"),
                 code: sval(it, "code"),
                 replies: max(replies, 0),
