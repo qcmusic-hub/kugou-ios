@@ -163,25 +163,6 @@ struct PlayerView: View {
             .frame(width: w, height: h, alignment: .bottom)
             .allowsHitTesting(player.showLyricSettings)
 
-            ZStack(alignment: .bottom) {
-                if player.showComments {
-                    Color.black.opacity(0.45)
-                        .transition(.opacity)
-                        .onTapGesture { player.showComments = false }
-                }
-                if player.showComments {
-                    // 左右和底部都铺到屏幕边，只有上面两个角是圆的；配色跟 App 主题走
-                    CommentsView(target: .music(player.current?.albumAudioId ?? ""),
-                                 onClose: { player.showComments = false },
-                                 light: panelIsLight,
-                                 bottomInset: max(bi - 8, 0))
-                        .frame(height: h * 0.64)
-                        .clipShape(TopRoundedShape(radius: 20))
-                        .environment(\.colorScheme, panelIsLight ? .light : .dark)
-                        .transition(.move(edge: .bottom))
-                }
-            }
-            .allowsHitTesting(player.showComments)
         }
         .frame(width: w, height: h)
         .ignoresSafeArea()
@@ -189,9 +170,13 @@ struct PlayerView: View {
         // 面板进出：上滑 + 遮罩淡入，与播放页展开的弹性保持一致
         .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showQueue)
         .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showLyricSettings)
-        .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showComments)
         .fullScreenCover(isPresented: $player.showRelated) {
             PlayerRelatedView(art: art)
+        }
+        // 评论改成全屏，和播放页两套层级分开
+        .fullScreenCover(isPresented: $player.showComments) {
+            CommentsView(target: .music(player.current?.albumAudioId ?? ""),
+                         onClose: { player.showComments = false })
         }
         .onAppear { loadArt() }
         .onChange(of: player.current?.hash) { _ in loadArt() }

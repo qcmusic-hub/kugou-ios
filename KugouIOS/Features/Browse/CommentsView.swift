@@ -14,13 +14,11 @@ enum CommentTarget {
     }
 }
 
-/// 评论页：顶部「评论 + 数量」、全部/有图筛选、推荐/最热/最新、图片评论、地区、表情
+/// 评论页：全屏、分类（有图）/ 热词 / 全部 / 最热 / 最新、图片评论与图片预览、地区、等级、表情
 struct CommentsView: View {
     let target: CommentTarget
     var onClose: (() -> Void)? = nil
-    /// nil = 跟随 App 主题（T.* 动态色）；true/false = 显式浅 / 深（播放页里被强制深色时用）
     var light: Bool? = nil
-    /// 贴到屏幕底部时，额外留出安全区高度，避免被 home 条压住
     var bottomInset: CGFloat = 0
 
     @State private var items: [CommentItem] = []
@@ -33,9 +31,22 @@ struct CommentsView: View {
     @State private var repliesFailed: Set<String> = []
     @State private var openTid = ""
     @State private var loadingTid = ""
-    /// 0 推荐（接口顺序） 1 最热 2 最新
+
+    /// 0 推荐 / 1 最热 / 2 最新
     @State private var sort = 0
     @State private var onlyImage = false
+    /// 服务端分类（有图等）
+    @State private var classes: [CommentClassify] = []
+    /// 热词
+    @State private var words: [CommentHotword] = []
+    /// 当前数据源：全部 / 分类 / 热词
+    @State private var typeId = 0
+    @State private var hotWord = ""
+
+    /// 图片预览
+    @State private var previewList: [String] = []
+    @State private var previewIndex = 0
+    @State private var showPreview = false
 
     // MARK: 配色
 
@@ -66,7 +77,7 @@ struct CommentsView: View {
 
     private var shown: [CommentItem] {
         var list = items
-        if onlyImage { list = list.filter { !$0.images.isEmpty } }
+        if onlyImage && typeId == 0 { list = list.filter { !$0.images.isEmpty } }
         if sort == 1 { list.sort { likeValue($0.likes) > likeValue($1.likes) } }
         if sort == 2 { list.sort { $0.time > $1.time } }
         return list
@@ -74,9 +85,7 @@ struct CommentsView: View {
 
     private func likeValue(_ s: String) -> Double {
         if s.isEmpty { return 0 }
-        if s.hasSuffix("万") {
-            return (Double(s.dropLast()) ?? 0) * 10000
-        }
+        if s.hasSuffix("万") { return (Double(s.dropLast()) ?? 0) * 10000 }
         let digits = s.filter { $0.isNumber || $0 == "." }
         return Double(digits) ?? 0
     }
@@ -84,43 +93,51 @@ struct CommentsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            filters
+            classifyRow
+            if !words.isEmpty { hotwordRow }
             sortBar
             Divider().background(line)
             if items.isEmpty {
                 Hint(text: loading ? "加载中…" : "还没有人评论")
                 Spacer(minLength: 0)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(shown) { c in
-                            VStack(spacing: 0) {
-                                row(c)
-                                if !c.tid.isEmpty, openTid == c.tid { repliesBlock(c) }
-                                Divider().background(line.opacity(0.7)).padding(.leading, 62)
-                            }
-                        }
-                        if !end {
-                            Button {
-                                page += 1
-                                load()
-                            } label: {
-                                Text(loading ? "加载中…" : "加载更多评论")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(T.accent)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 18)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.bottom, 20)
-                }
+                listBody
             }
             inputBar
         }
         .background(bg.ignoresSafeArea())
-        .onAppear { if !loaded { load() } }
+        .onAppear { if !loaded { load(reset: true) } }
+        .fullScreenCover(isPresented: $showPreview) {
+            ImagePreview(list: previewList, index: $previewIndex)
+        }
+    }
+
+    private var listBody: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(shown) { c in
+                    VStack(spacing: 0) {
+                        row(c)
+                        if !c.tid.isEmpty, openTid == c.tid { repliesBlock(c) }
+                        Divider().background(line.opacity(0.7)).padding(.leading, 62)
+                    }
+                }
+                if !end {
+                    Button {
+                        page += 1
+                        load(reset: false)
+                    } label: {
+                        Text(loading ? "加载中…" : "加载更多评论")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(T.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 18)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.bottom, 20)
+        }
     }
 
     // MARK: 顶部
@@ -129,9 +146,7 @@ struct CommentsView: View {
         HStack(spacing: 8) {
             Text("评论").font(.system(size: 19, weight: .heavy)).foregroundColor(txt)
             if count > 0 {
-                Text(numText(count))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(sub)
+                Text(numText(count)).font(.system(size: 12, weight: .semibold)).foregroundColor(sub)
             }
             Spacer()
             if let close = onClose {
@@ -150,11 +165,46 @@ struct CommentsView: View {
         .padding(.bottom, 10)
     }
 
-    private var filters: some View {
+    /// 全部 + 服务端分类（有图 177 …）
+    private var classifyRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("全部", on: !onlyImage) { onlyImage = false }
-                chip("有图 \(items.filter { !$0.images.isEmpty }.count)", on: onlyImage) { onlyImage = true }
+                chip("全部", on: typeId == 0 && hotWord.isEmpty) {
+                    hotWord = ""
+                    select(type: 0)
+                }
+                ForEach(classes) { c in
+                    chip(c.count > 0 ? "\(c.label) \(c.count)" : c.label,
+                         on: typeId == c.id && hotWord.isEmpty) {
+                        hotWord = ""
+                        select(type: c.id)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.bottom, 8)
+    }
+
+    /// 热词：点一个只看和它相关的评论
+    private var hotwordRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Text("热词")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(sub)
+                ForEach(words.prefix(14)) { w in
+                    chip("\(w.word) \(w.count)", on: hotWord == w.word) {
+                        typeId = 0
+                        if hotWord == w.word {
+                            hotWord = ""
+                            select(type: 0)
+                        } else {
+                            hotWord = w.word
+                            select(type: 0, word: w.word)
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 16)
         }
@@ -190,9 +240,7 @@ struct CommentsView: View {
                 .buttonStyle(.plain)
             }
             Spacer()
-            Text("共 \(numText(count)) 条")
-                .font(.system(size: 11))
-                .foregroundColor(sub)
+            Text("共 \(numText(count)) 条").font(.system(size: 11)).foregroundColor(sub)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
@@ -230,9 +278,7 @@ struct CommentsView: View {
                 if !c.images.isEmpty { images(c.images) }
 
                 HStack(spacing: 8) {
-                    Text(shortTime(c.time))
-                        .font(.system(size: 11))
-                        .foregroundColor(sub)
+                    Text(shortTime(c.time)).font(.system(size: 11)).foregroundColor(sub)
                     if !c.region.isEmpty {
                         Text(c.region)
                             .font(.system(size: 10))
@@ -242,9 +288,7 @@ struct CommentsView: View {
                             .background(fill, in: Capsule())
                     }
                     if c.replies > 0 {
-                        Button {
-                            toggleFloor(c)
-                        } label: {
+                        Button { toggleFloor(c) } label: {
                             Text(openTid == c.tid ? "收起回复" : "查看 \(c.replies) 条回复")
                                 .font(.system(size: 11))
                                 .foregroundColor(T.accent)
@@ -257,7 +301,7 @@ struct CommentsView: View {
 
             VStack(spacing: 3) {
                 Image(systemName: "hand.thumbsup")
-                    .font(.system(size: 14, weight: .regular))
+                    .font(.system(size: 14))
                     .foregroundColor(sub)
                 Text(c.likes.isEmpty ? "赞" : c.likes)
                     .font(.system(size: 10))
@@ -270,19 +314,35 @@ struct CommentsView: View {
         .contentShape(Rectangle())
     }
 
-    /// 图片评论：一张给大图，多张按 3 列小图
+    /// 图片评论：一张大图，多张 3 列；点开全屏预览
     @ViewBuilder
     private func images(_ list: [String]) -> some View {
         if list.count == 1 {
-            imageView(list[0], w: 210, h: 150)
+            Button {
+                preview(list, at: 0)
+            } label: {
+                imageView(list[0], w: 210, h: 150)
+            }
+            .buttonStyle(.plain)
         } else {
             let cols = [GridItem(.adaptive(minimum: 84), spacing: 6)]
             LazyVGrid(columns: cols, alignment: .leading, spacing: 6) {
-                ForEach(Array(list.prefix(6).enumerated()), id: \.offset) { _, u in
-                    imageView(u, w: 84, h: 84)
+                ForEach(Array(list.prefix(6).enumerated()), id: \.offset) { i, u in
+                    Button {
+                        preview(list, at: i)
+                    } label: {
+                        imageView(u, w: 84, h: 84)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
+    }
+
+    private func preview(_ list: [String], at i: Int) {
+        previewList = list
+        previewIndex = i
+        showPreview = true
     }
 
     private func imageView(_ u: String, w: CGFloat, h: CGFloat) -> some View {
@@ -304,10 +364,7 @@ struct CommentsView: View {
         .clipped()
     }
 
-    private func shortTime(_ s: String) -> String {
-        // 2026-08-20 14:21:14 → 2026-08-20
-        String(s.prefix(10))
-    }
+    private func shortTime(_ s: String) -> String { String(s.prefix(10)) }
 
     // MARK: 楼层
 
@@ -389,12 +446,8 @@ struct CommentsView: View {
                     .font(.system(size: 13))
                     .foregroundColor(sub)
                 Spacer(minLength: 0)
-                Image(systemName: "face.smiling")
-                    .font(.system(size: 15))
-                    .foregroundColor(sub)
-                Image(systemName: "mic")
-                    .font(.system(size: 14))
-                    .foregroundColor(sub)
+                Image(systemName: "face.smiling").font(.system(size: 15)).foregroundColor(sub)
+                Image(systemName: "mic").font(.system(size: 14)).foregroundColor(sub)
             }
             .padding(.horizontal, 14)
             .frame(height: 38)
@@ -409,25 +462,118 @@ struct CommentsView: View {
 
     // MARK: 数据
 
-    private func load() {
+    private func select(type: Int, word: String = "") {
+        typeId = type
+        hotWord = word
+        sort = 0
+        page = 1
+        end = false
+        items = []
+        openTid = ""
+        load(reset: true)
+    }
+
+    private func load(reset: Bool) {
         guard !loading else { return }
+        if reset { pagesReset() }
         loading = true
         loaded = true
+
         let done: (Int, [CommentItem]) -> Void = { total, list in
             loading = false
             if total > 0 { count = total }
             if list.isEmpty { end = true }
             var seen = Set(items.map { $0.id })
-            for c in list {
-                _ = seen.insert(c.id)
-                items.append(c)
-            }
+            for c in list { if seen.insert(c.id).inserted { items.append(c) } }
         }
+
         switch target {
         case .playlist(let id):
             Api.shared.playlistComments(id: id, page: page, size: 20, done)
         case .music(let id):
-            Api.shared.musicComments(albumAudioId: id, page: page, done)
+            if !hotWord.isEmpty {
+                Api.shared.musicHotwordComments(albumAudioId: id, hotWord: hotWord, page: page, done)
+            } else if typeId > 0 {
+                Api.shared.musicClassifyComments(albumAudioId: id, typeId: typeId, page: page, done)
+            } else {
+                Api.shared.musicComments(albumAudioId: id, page: page) { total, list, cls, wds in
+                    if !cls.isEmpty { classes = cls }
+                    if !wds.isEmpty { words = wds }
+                    done(total, list)
+                }
+            }
         }
+    }
+
+    private func pagesReset() {
+        // 换数据源时把分页状态清干净，避免旧 list 的 end/seen 干扰
+        if page != 1 { page = 1 }
+    }
+}
+
+// MARK: - 图片预览（全屏、左右翻、双指缩放、点空白关闭）
+
+struct ImagePreview: View {
+    let list: [String]
+    @Binding var index: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+
+            TabView(selection: $index) {
+                ForEach(Array(list.enumerated()), id: \.offset) { i, u in
+                    Group {
+                        if let url = URL(string: u) {
+                            LazyImage(url: url) { state in
+                                if let img = state.image {
+                                    img.resizable().scaledToFit()
+                                } else {
+                                    ProgressView().tint(.white)
+                                }
+                            }
+                        }
+                    }
+                    .scaleEffect(i == index ? scale : 1)
+                    .gesture(
+                        MagnificationGesture()
+                            .onChanged { v in scale = min(max(lastScale * v, 1), 4) }
+                            .onEnded { _ in lastScale = scale }
+                    )
+                    .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.white.opacity(0.16), in: Circle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                if list.count > 1 {
+                    Text("\(index + 1) / \(list.count)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.85))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+        }
+        .onChange(of: index) { _ in
+            scale = 1
+            lastScale = 1
+        }
+        .statusBarHidden(true)
     }
 }

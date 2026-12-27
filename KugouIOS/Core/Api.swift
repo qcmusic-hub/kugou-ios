@@ -147,6 +147,20 @@ struct CommentItem: Identifiable {
     var thread: String = ""
 }
 
+/// 歌曲评论的分类（有图 / 各种标签）
+struct CommentClassify: Identifiable, Hashable {
+    var id: Int
+    var label: String
+    var count: Int
+}
+
+/// 歌曲评论的热词
+struct CommentHotword: Identifiable, Hashable {
+    var word: String
+    var count: Int
+    var id: String { word }
+}
+
 struct Album: Identifiable {
     var id: String
     var name: String
@@ -1005,13 +1019,60 @@ final class Api {
         }
     }
 
-    /// 歌曲评论：上游签名不稳，失败时返回空列表
+    /// 歌曲评论：带 show_classify / show_hotword_list，首屏顺手把分类和热词取回来
     func musicComments(albumAudioId: String, page: Int = 1,
-                       _ cb: @escaping (Int, [CommentItem]) -> Void) {
-        if albumAudioId.isEmpty { cb(0, []); return }
-        get("/comment/music", ["mixsongid": albumAudioId, "page": "\(page)", "pagesize": "30"]) { o in
+                       _ cb: @escaping (Int, [CommentItem], [CommentClassify], [CommentHotword]) -> Void) {
+        if albumAudioId.isEmpty { cb(0, [], [], []); return }
+        get("/comment/music", ["mixsongid": albumAudioId, "page": "\(page)", "pagesize": "30",
+                               "show_classify": "1", "show_hotword_list": "1"]) { o in
+            let r = self.parseComments(o)
+            var classes: [CommentClassify] = []
+            for c in jobjs(o, "classify_list") {
+                let label = sval(c, "label")
+                guard !label.isEmpty else { continue }
+                classes.append(CommentClassify(id: ival(c, "id"), label: label, count: ival(c, "cnt")))
+            }
+            var words: [CommentHotword] = []
+            var seen = Set<String>()
+            for w in jobjs(o, "hot_word_list") {
+                let t = sval(w, "content", "word", "hot_word")
+                guard !t.isEmpty, !seen.contains(t) else { continue }
+                seen.insert(t)
+                words.append(CommentHotword(word: t, count: ival(w, "count")))
+            }
+            cb(r.0, r.1, classes, words)
+        }
+    }
+
+    /// 歌曲评论 - 按分类：/comment/music/classify（type_id 12 = 有图）
+    func musicClassifyComments(albumAudioId: String, typeId: Int, page: Int = 1,
+                               _ cb: @escaping (Int, [CommentItem]) -> Void) {
+        guard !albumAudioId.isEmpty, typeId > 0 else { cb(0, []); return }
+        get("/comment/music/classify", ["mixsongid": albumAudioId, "type_id": "\(typeId)",
+                                        "page": "\(page)", "pagesize": "30"]) { o in
             let r = self.parseComments(o)
             cb(r.0, r.1)
+        }
+    }
+
+    /// 歌曲评论 - 按热词：/comment/music/hotword
+    func musicHotwordComments(albumAudioId: String, hotWord: String, page: Int = 1,
+                              _ cb: @escaping (Int, [CommentItem]) -> Void) {
+        guard !albumAudioId.isEmpty, !hotWord.isEmpty else { cb(0, []); return }
+        get("/comment/music/hotword", ["mixsongid": albumAudioId, "hot_word": hotWord,
+                                       "page": "\(page)", "pagesize": "30"]) { o in
+            let r = self.parseComments(o)
+            cb(r.0, r.1)
+        }
+    }
+
+    /// 歌曲评论数：/comment/count（按 hash）
+    func commentCount(hash: String, _ cb: @escaping (Int) -> Void) {
+        guard !hash.isEmpty else { cb(0); return }
+        get("/comment/count", ["hash": hash]) { o in
+            var n = ival(o, "count")
+            if n == 0, let d = oval(o, "data") { n = ival(d, "count", "comments_num") }
+            cb(n)
         }
     }
 
