@@ -192,6 +192,12 @@ final class Player: ObservableObject {
     private var seeking = false
     private var seekToken = 0
     private var seekTimeout: DispatchWorkItem?
+    /// 当前这首的流地址（无损落盘用）
+    private var streamURL: String?
+    /// 正在为哪首做无损落盘
+    private var cachingHash: String?
+    /// 落盘期间又点的目标位置，落完直接跳到这里
+    private var pendingAfterCache: Double?
     private var refilling = false
     /// 上一次已经推给系统的歌词行，变了才刷新，省电也避开系统限流
     private var lastPushedLine = ""
@@ -275,6 +281,7 @@ final class Player: ObservableObject {
         seekToken += 1
         seekTimeout?.cancel()
         seekTimeout = nil
+        streamURL = nil
         current = song
         Store.shared.addRecent(song)
         loading = true
@@ -301,6 +308,15 @@ final class Player: ObservableObject {
             startFile(URL(fileURLWithPath: filePath))
             return
         }
+        // 无损已经落过盘：直接读本地文件，定位才准
+        if losslessMode {
+            let cached = DL.cachePath(hash: song.hash)
+            if FileManager.default.fileExists(atPath: cached) {
+                loading = false
+                startFile(URL(fileURLWithPath: cached))
+                return
+            }
+        }
         // 云盘等外部直链：不走 /song/url
         if let direct = directURL, direct.hasPrefix("http"), let u = URL(string: direct) {
             directURL = nil
@@ -314,6 +330,11 @@ final class Player: ObservableObject {
             guard let s = url, let u = URL(string: s) else {
                 self.playing = false
                 return
+            }
+            self.streamURL = s
+            // 无损顺手落一份到 Cache，之后定位直接读本地文件
+            if Store.shared.quality == "flac" {
+                DL.shared.cacheStream(url: s, hash: song.hash) { _ in }
             }
             let item = AVPlayerItem(url: u)
             self.av.replaceCurrentItem(with: item)
@@ -507,6 +528,21 @@ final class Player: ObservableObject {
     /// 避免 FLAC 缓冲期 currentTime 还是旧值、界面先跳回去再被拉回
     private func performSeek(target: Double, ratio: Double?) {
         guard av.currentItem != nil else { return }
+        // 远程无损：先整份落盘再定位。FLAC 在 HTTP 流里只能按 seektable 跳，
+        // 落点经常差几秒到十几秒；本地文件才能帧级定位
+        if losslessMode, cachingHash != nil {
+            // 正在落盘：记住最后点的位置，下载完直接跳过去
+            pendingAfterCache = max(0, target)
+            return
+        }
+        if losslessMode,
+           let song = current,
+           !FileManager.default.fileExists(atPath: DL.cachePath(hash: song.hash)),
+           let url = streamURL, url.hasPrefix("http"),
+           cachingHash == nil {
+            prepareLossless(song: song, url: url, target: max(0, target))
+            return
+        }
         let total = usableDuration()
         var t = max(0, target)
         if total > 0 { t = min(t, total) }
@@ -537,6 +573,40 @@ final class Player: ObservableObject {
                         self.commitSeek((ok && real.isFinite) ? real : t)
                     }
                 }
+            }
+        }
+    }
+
+    /// 无损/自动音质：都可能拿到 FLAC 流，定位走本地缓存才准
+    private var losslessMode: Bool {
+        Store.shared.quality == "flac" || Store.shared.quality == "auto"
+    }
+
+    /// 无损落盘后再定位：下载期间显示 loading，完成后把 item 换成本地文件并跳到目标
+    private func prepareLossless(song: Song, url: String, target: Double) {
+        cachingHash = song.hash
+        loading = true
+        seeking = true
+        let wasPlaying = playing
+        DL.shared.cacheStream(url: url, hash: song.hash) { [weak self] path in
+            guard let self = self else { return }
+            DispatchQueue.main.async {
+                self.cachingHash = nil
+                self.loading = false
+                guard let path = path, self.current?.hash == song.hash else {
+                    self.seeking = false
+                    return
+                }
+                self.seeking = false
+                self.av.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: path)))
+                if wasPlaying {
+                    self.av.play()
+                    self.playing = true
+                    self.startTimer()
+                }
+                let dest = self.pendingAfterCache ?? target
+                self.pendingAfterCache = nil
+                self.performSeek(target: dest, ratio: nil)
             }
         }
     }

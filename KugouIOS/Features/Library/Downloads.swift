@@ -31,6 +31,53 @@ final class DL: ObservableObject {
         folder().appendingPathComponent(hash + ".lrc").path
     }
 
+    /// 边听边缓存的无损文件：Caches/AudioCache/<hash>.flac
+    /// 远程 FLAC 的 seek 落点由流里的 seektable 决定，经常不准；整份落盘后再定位就准了
+    static func cachePath(hash: String, ext: String = "flac") -> String {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let d = base.appendingPathComponent("AudioCache", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: d.path) {
+            try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        }
+        return d.appendingPathComponent(hash + "." + ext).path
+    }
+
+    /// 把远程音频整份落到 Cache，完成后回调本地路径
+    func cacheStream(url: String, hash: String, ext: String = "flac", _ done: @escaping (String?) -> Void) {
+        let dest = DL.cachePath(hash: hash, ext: ext)
+        if FileManager.default.fileExists(atPath: dest) { done(dest); return }
+        guard let u = URL(string: url) else { done(nil); return }
+        // 只留最近 30 份，别让 Caches 无限涨
+        let dir = URL(fileURLWithPath: dest).deletingLastPathComponent()
+        if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]),
+           files.count > 30 {
+            let sorted = files.sorted { a, b in
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da < db
+            }
+            for old in sorted.prefix(files.count - 30) {
+                try? FileManager.default.removeItem(at: old)
+            }
+        }
+        let t = URLSession.shared.downloadTask(with: u) { tmp, _, err in
+            guard let tmp = tmp, err == nil else {
+                DispatchQueue.main.async { done(nil) }
+                return
+            }
+            do {
+                if FileManager.default.fileExists(atPath: dest) {
+                    try? FileManager.default.removeItem(atPath: dest)
+                }
+                try FileManager.default.moveItem(at: tmp, to: URL(fileURLWithPath: dest))
+                DispatchQueue.main.async { done(dest) }
+            } catch {
+                DispatchQueue.main.async { done(nil) }
+            }
+        }
+        t.resume()
+    }
+
     /// 读本地缓存的歌词：(文本, 是否 KRC 逐字格式)，没有返回 nil
     static func localLyric(_ hash: String) -> (text: String, isKrc: Bool)? {
         let p = lyricPath(hash: hash)
