@@ -34,6 +34,8 @@ struct RootView: View {
     @EnvironmentObject var player: Player
     @State private var tab = 0
     @State private var showLogin = false
+    @State private var signHint: String?
+    @State private var showSignHint = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -97,6 +99,16 @@ struct RootView: View {
                              : (store.theme == "dark" ? .dark : (store.theme == "light" ? .light : nil)))
         .onAppear {
             if !store.loggedIn { showLogin = true }
+            // 重签后 Bundle ID 和描述文件 App ID 不一致时，锁屏卡片唤不回 App，先提示
+            if signHint == nil, let hint = SigningCheck.bundleIDMismatchHint() {
+                signHint = hint
+                showSignHint = true
+            }
+        }
+        .alert("锁屏唤回可能失效", isPresented: $showSignHint) {
+            Button("知道了", role: .cancel) { showSignHint = false }
+        } message: {
+            Text(signHint ?? "")
         }
         // 锁屏 / 灵动岛 / 小组件统一用 kugemusic://song/<hash> 唤回本 App，
         // 回到前台后直接展开播放页
