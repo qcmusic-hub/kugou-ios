@@ -329,7 +329,12 @@ final class Api {
             return
         }
         var req = URLRequest(url: url)
-        if !cookie.isEmpty { req.setValue(cookie, forHTTPHeaderField: "Authorization") }
+        if !cookie.isEmpty {
+            // 上游有些接口（如 /user/history）只认 Header 里的 Cookie，塞 query 会 20017/502，
+            // 所以两个头都带上
+            req.setValue(cookie, forHTTPHeaderField: "Cookie")
+            req.setValue(cookie, forHTTPHeaderField: "Authorization")
+        }
         session.dataTask(with: req) { data, resp, _ in
             if let http = resp as? HTTPURLResponse {
                 let lines = http.allHeaderFields.compactMap { k, v -> String? in
@@ -1169,6 +1174,14 @@ final class Api {
         }
     }
 
+    /// 云端听歌历史：/user/history（需登录；cookie 走 Header）
+    func cloudHistory(_ cb: @escaping ([Song]) -> Void) {
+        get("/user/history") { o in
+            let raw = jobjs(oval(o, "data"), "songs")
+            cb(self.songList(raw) { self.mapFlat($0) })
+        }
+    }
+
     /// 电台频道歌曲：/fm/songs?fmid=xx&offset=xx，一次 20 首
     func fmSongs(fmid: String, offset: Int = 0, size: Int = 20, _ cb: @escaping ([Song]) -> Void) {
         guard !fmid.isEmpty else { cb([]); return }
@@ -1323,7 +1336,8 @@ final class Api {
     private func mapFlat(_ o: JO) -> Song {
         let raw = oval(o, "info") ?? o
         let tp = oval(raw, "trans_param")
-        let alb = oval(raw, "album_info")
+        // 历史播放记录里专辑字段叫 albuminfo，别的接口是 album_info
+        let alb = oval(raw, "album_info") ?? oval(raw, "albuminfo")
         var cover = sval(tp, "union_cover")
         if cover.isEmpty { cover = sval(raw, "sizable_cover", "cover", "album_sizable_cover") }
         var singer = sval(raw, "author_name", "singername")

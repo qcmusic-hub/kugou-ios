@@ -26,6 +26,8 @@ struct HomeView: View {
     @State private var hotWord = ""
     @State private var recTitle = ""
     @State private var recSongs: [Song] = []
+    /// 云端听歌历史里随机挑出的 30 首
+    @State private var historySongs: [Song] = []
     @State private var showBrush = false
     @State private var page = 1
     @State private var loading = false
@@ -71,7 +73,7 @@ struct HomeView: View {
     private var mainFeed: some View {
         VStack(alignment: .leading, spacing: 18) {
             bentoRow
-            if !daily.isEmpty { forYouSection }
+            if !historySongs.isEmpty { forYouSection }
             if !rankTiles.isEmpty { rankSection }
             if !newAlbums.isEmpty { albumSection }
             if !styleSongs.isEmpty { styleSection }
@@ -84,7 +86,6 @@ struct HomeView: View {
 
     private var dailyFeed: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if !daily.isEmpty { forYouSection }
             if !daily.isEmpty { dailySection }
         }
     }
@@ -562,10 +563,10 @@ struct HomeView: View {
     }
 
     private var forYouSection: some View {
-        let picks = Array(daily.prefix(5))
+        let picks = Array(historySongs.prefix(6))
         return VStack(alignment: .leading, spacing: 10) {
             SectionHead(title: "那些陪你很久的歌") {
-                NavigationLink(destination: DailyView()) {
+                NavigationLink(destination: StyleView(title: "那些陪你很久的歌", songs: historySongs)) {
                     HStack(spacing: 2) {
                         Text("更多").font(.system(size: 12)).foregroundColor(T.dim)
                         Image(systemName: "chevron.right").font(.system(size: 10)).foregroundColor(T.sub)
@@ -576,7 +577,7 @@ struct HomeView: View {
             .padding(.horizontal, 16)
             VStack(spacing: 0) {
                 ForEach(Array(picks.enumerated()), id: \.element.id) { i, s in
-                    SongRow(song: s, index: i, songs: picks, source: "每日推荐", large: true)
+                    SongRow(song: s, index: i, songs: picks, source: "那些陪你很久的歌", large: true)
                         .padding(.horizontal, 16)
                 }
             }
@@ -811,6 +812,13 @@ struct HomeView: View {
         }
         if daily.isEmpty {
             Api.shared.everyday { daily = $0 }
+        }
+        if historySongs.isEmpty {
+            // 云端听歌历史随机挑 30 首；拉不到（比如没登录）就用本机播放记录兜底
+            Api.shared.cloudHistory { list in
+                let pool = list.isEmpty ? store.recent : list
+                historySongs = Array(pool.shuffled().prefix(30))
+            }
         }
             if newsByArea.isEmpty {
                 for area in newsAreas {
