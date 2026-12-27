@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "KugouIOS")
 PROJ = os.path.join(ROOT, "KugouIOS.xcodeproj", "project.pbxproj")
 
-BUNDLE_ID = "top.cunc.kugouios"
+BUNDLE_ID = "top.cunc.qingcen"
 TARGET = "KugouIOS"
 
 # 第三方 Swift Package：(仓库地址, 最低版本, 需要链接的产品名)
