@@ -69,7 +69,6 @@ struct Tile: Identifiable {
     var playCount: Int = 0
 }
 
-/// 首页轮播（/pc/diantai 里能跳专辑的那些，即飞牛首页那排「新专辑」）
 /// 榜单卡片里的前三首（/rank/list?withsong=1 → songinfo）
 struct RankSongPreview: Identifiable, Hashable {
     var rank: Int
@@ -89,6 +88,7 @@ struct RankCard: Identifiable, Hashable {
     var songs: [RankSongPreview]
 }
 
+/// 首页轮播（/pc/diantai 里能跳专辑的那些，即飞牛首页那排「新专辑」）
 struct BannerItem: Identifiable {
     var id: String
     var title: String
