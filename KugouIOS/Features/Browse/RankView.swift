@@ -320,8 +320,8 @@ struct RankDetailView: View {
             }
         }
         .animation(.easeOut(duration: 0.22), value: sel.selecting)
-        .sheet(isPresented: $showVols) { volSheet }
-        .sheet(isPresented: $showIntro) { introSheet }
+        .fullScreenCover(isPresented: $showVols) { volPanel }
+        .fullScreenCover(isPresented: $showIntro) { introPanel }
         .onChange(of: sel.selecting) { v in Player.shared.miniBarHidden = v }
         .onDisappear { Player.shared.miniBarHidden = false }
         .onAppear {
@@ -349,7 +349,7 @@ struct RankDetailView: View {
                 .init(color: T.bg, location: 1.0)
             ], startPoint: .top, endPoint: .bottom)
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(spacing: 7) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(nameText)
                         .font(.system(size: 30, weight: .heavy))
@@ -385,6 +385,7 @@ struct RankDetailView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
+            .frame(maxWidth: .infinity)
         }
         .frame(height: heroH)
         .frame(maxWidth: .infinity)
@@ -609,98 +610,107 @@ struct RankDetailView: View {
 
     // MARK: - 往期 / 介绍
 
-    /// 期数选择：左边年份、右边该年的期数，滚轮选完点确定
-    private var volSheet: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("取消") { showVols = false }
-                    .font(.system(size: 15))
-                    .foregroundColor(T.sub)
-                    .frame(width: 60, alignment: .leading)
-                Spacer(minLength: 0)
-                Text("期数选择")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(T.text)
-                Spacer(minLength: 0)
-                Button("确定") { confirmVol() }
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(T.accent)
-                    .frame(width: 60, alignment: .trailing)
-            }
-            .padding(.horizontal, 16)
-            .frame(height: 52)
+    /// 期数选择面板：自绘底部面板，上圆角 18、左右铺满
+    private var volPanel: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.35)
+                .ignoresSafeArea()
+                .onTapGesture { showVols = false }
 
-            Divider().opacity(0.5)
+            VStack(spacing: 0) {
+                Capsule().fill(T.sub.opacity(0.35))
+                    .frame(width: 36, height: 5)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
 
-            // 年份筛选：横向一个个年份，点哪个看哪年
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(years, id: \.self) { y in
-                        Button {
-                            pickYear = y
-                        } label: {
-                            Text(verbatim: String(y) + "年")
-                                .font(.system(size: 13, weight: pickYear == y ? .semibold : .regular))
-                                .foregroundColor(pickYear == y ? .white : T.dim)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background(pickYear == y ? T.accent : T.fill, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                HStack {
+                    Button("取消") { showVols = false }
+                        .font(.system(size: 15))
+                        .foregroundColor(T.sub)
+                        .frame(width: 60, alignment: .leading)
+                    Spacer(minLength: 0)
+                    Text("期数选择")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(T.text)
+                    Spacer(minLength: 0)
+                    Button("确定") { confirmVol() }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(T.accent)
+                        .frame(width: 60, alignment: .trailing)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            }
+                .frame(height: 52)
 
-            Divider().opacity(0.4)
-
-            // 该年份下的期数列表
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 0) {
-                    ForEach(pickVols) { v in
-                        Button {
-                            pickVolId = v.id
-                        } label: {
-                            HStack(spacing: 10) {
-                                Text(verbatim: v.name)
-                                    .font(.system(size: 15, weight: pickVolId == v.id ? .semibold : .regular))
-                                    .foregroundColor(pickVolId == v.id ? T.accent : T.text)
-                                Spacer(minLength: 0)
-                                Text(volDate(v))
-                                    .font(.system(size: 12))
-                                    .foregroundColor(T.sub)
-                                if pickVolId == v.id {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 15))
-                                        .foregroundColor(T.accent)
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
-                            .background(pickVolId == v.id ? T.accent.opacity(0.08) : Color.clear)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.bottom, 12)
+                Divider().opacity(0.5)
+                yearChips
+                Divider().opacity(0.4)
+                volList
             }
+            .frame(height: 540)
+            .frame(maxWidth: .infinity)
+            .background(T.bg)
+            .clipShape(TopRoundedShape(radius: 18))
         }
-        .background(T.bg.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
-        .onChange(of: pickYear) { y in
-            if let first = vols.first(where: { $0.year == y }) { pickVolId = first.id }
+        .ignoresSafeArea(edges: .bottom)
+        .kClearCoverBackground()
+    }
+
+    private var yearChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(years, id: \.self) { y in
+                    Button {
+                        pickYear = y
+                    } label: {
+                        Text(verbatim: String(y) + "年")
+                            .font(.system(size: 13, weight: pickYear == y ? .semibold : .regular))
+                            .foregroundColor(pickYear == y ? .white : T.dim)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(pickYear == y ? T.accent : T.fill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
     }
 
-    /// 期数后面的日期，去掉「第 N 期 / 更新」这类尾巴
-    private func volDate(_ v: RankVol) -> String {
-        var d = v.date
-        if let r = d.range(of: " 更新") { d.removeSubrange(r) }
-        if let r = d.range(of: " 第") { d.removeSubrange(r) }
-        if let sp = d.firstIndex(of: " ") { d = String(d[..<sp]) }
-        return d
+    private var volList: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(spacing: 0) {
+                ForEach(pickVols) { v in
+                    Button {
+                        pickVolId = v.id
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(verbatim: v.name)
+                                .font(.system(size: 15, weight: pickVolId == v.id ? .semibold : .regular))
+                                .foregroundColor(pickVolId == v.id ? T.accent : T.text)
+                            Spacer(minLength: 0)
+                            Text(volDate(v))
+                                .font(.system(size: 12))
+                                .foregroundColor(T.sub)
+                            if pickVolId == v.id {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundColor(T.accent)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .background(pickVolId == v.id ? T.accent.opacity(0.08) : Color.clear)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.bottom, 30)
+        }
+        .onChange(of: pickYear) { y in
+            if let first = vols.first(where: { $0.year == y }) { pickVolId = first.id }
+        }
     }
 
     /// 当前选中年份下的期数
@@ -719,27 +729,44 @@ struct RankDetailView: View {
         if let v = vols.first(where: { $0.id == pickVolId }) { pick(v) }
     }
 
-    private var introSheet: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(nameText)
-                    .font(.system(size: 20, weight: .heavy))
-                    .foregroundColor(T.text)
-                if !volText.isEmpty {
-                    Text(volText)
-                        .font(.system(size: 12))
-                        .foregroundColor(T.sub)
+    private var introPanel: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.35)
+                .ignoresSafeArea()
+                .onTapGesture { showIntro = false }
+
+            VStack(spacing: 0) {
+                Capsule().fill(T.sub.opacity(0.35))
+                    .frame(width: 36, height: 5)
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(nameText)
+                            .font(.system(size: 20, weight: .heavy))
+                            .foregroundColor(T.text)
+                        if !volText.isEmpty {
+                            Text(volText)
+                                .font(.system(size: 12))
+                                .foregroundColor(T.sub)
+                        }
+                        Text(meta.intro.isEmpty ? "这个榜单暂时没有介绍" : meta.intro)
+                            .font(.system(size: 14))
+                            .foregroundColor(T.text.opacity(0.85))
+                            .lineSpacing(5)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                    .padding(.bottom, 30)
                 }
-                Text(meta.intro.isEmpty ? "这个榜单暂时没有介绍" : meta.intro)
-                    .font(.system(size: 14))
-                    .foregroundColor(T.text.opacity(0.85))
-                    .lineSpacing(5)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            .frame(height: 420)
+            .frame(maxWidth: .infinity)
+            .background(T.bg)
+            .clipShape(TopRoundedShape(radius: 18))
         }
-        .background(T.bg.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
+        .ignoresSafeArea(edges: .bottom)
+        .kClearCoverBackground()
     }
 
     // MARK: - 数据
