@@ -3,10 +3,15 @@ name: ios-build
 # 已改为本地构建（./build_local.sh），push 不再触发 Actions
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-26-intel"
 
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: ${{ github.event.inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
