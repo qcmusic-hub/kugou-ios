@@ -388,11 +388,17 @@ final class Api {
         return URLSession(configuration: c)
     }()
 
-    private var base: String { Store.shared.baseUrl }
+    /// 登录了就直连自己的接口，没登录走云端访客代理（服务端补账号 Cookie）
+    private var base: String { Store.shared.loggedIn ? Store.shared.baseUrl : Store.guestBase }
     private var cookie: String { Store.shared.cookie }
 
     func get(_ path: String, _ params: [String: String] = [:], _ cb: @escaping (JO?) -> Void) {
-        guard var comp = URLComponents(string: base + path) else {
+        request(path, params, guest: !Store.shared.loggedIn, cb)
+    }
+
+    private func request(_ path: String, _ params: [String: String], guest: Bool, _ cb: @escaping (JO?) -> Void) {
+        let root = guest ? Store.guestBase : Store.shared.baseUrl
+        guard var comp = URLComponents(string: root + path) else {
             cb(nil)
             return
         }
@@ -403,7 +409,9 @@ final class Api {
         }
         // 无损转码首次要现下载 + ffmpeg 编码，给足超时
         var req = URLRequest(url: url, timeoutInterval: 120)
-        if !cookie.isEmpty {
+        if guest {
+            req.setValue(Store.guestKey, forHTTPHeaderField: "X-Guest-Key")
+        } else if !cookie.isEmpty {
             // 上游有些接口（如 /user/history）只认 Header 里的 Cookie，塞 query 会 20017/502，
             // 所以两个头都带上
             req.setValue(cookie, forHTTPHeaderField: "Cookie")
@@ -456,7 +464,7 @@ final class Api {
 
     func login(token: String, userid: String, _ cb: @escaping (Bool, String) -> Void) {
         Store.shared.cookie = ""
-        get("/login/token", ["token": token, "userid": userid]) { o in
+        request("/login/token", ["token": token, "userid": userid], guest: false) { o in
             guard let o = o, let data = oval(o, "data") else {
                 cb(false, "登录失败，检查 token 与 userid")
                 return

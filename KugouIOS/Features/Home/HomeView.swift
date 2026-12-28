@@ -75,8 +75,8 @@ struct HomeView: View {
     private var mainFeed: some View {
         VStack(alignment: .leading, spacing: 18) {
             bentoRow
-            if !continueSongs.isEmpty { continueSection }
-            if !historySongs.isEmpty { forYouSection }
+            if store.loggedIn && !continueSongs.isEmpty { continueSection }
+            if store.loggedIn && !historySongs.isEmpty { forYouSection }
             if !rankTiles.isEmpty { rankSection }
             if !newAlbums.isEmpty { albumSection }
             if !styleSongs.isEmpty { styleSection }
@@ -838,14 +838,14 @@ struct HomeView: View {
         if daily.isEmpty {
             Api.shared.everyday { daily = $0 }
         }
-        if historySongs.isEmpty {
-            // 云端听歌历史随机挑 30 首；拉不到（比如没登录）就用本机播放记录兜底
+        // 这两块是账号数据，没登录就直接不拉、不显示
+        if store.loggedIn && historySongs.isEmpty {
             Api.shared.cloudHistory { list in
                 let pool = list.isEmpty ? store.recent : list
                 historySongs = Array(pool.shuffled().prefix(30))
             }
         }
-        if continueSongs.isEmpty {
+        if store.loggedIn && continueSongs.isEmpty {
             Api.shared.continuePlay { continueSongs = Array($0.prefix(20)) }
         }
             if newsByArea.isEmpty {

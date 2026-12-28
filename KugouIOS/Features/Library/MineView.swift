@@ -32,11 +32,15 @@ struct MineView: View {
                         .buttonStyle(.plain)
                     }
                     themeCard
-                    hero
-                    statsCard
+                    if store.loggedIn {
+                        hero
+                        statsCard
+                    } else {
+                        loginBanner
+                    }
                     chipRows
                     recentBlock
-                    mineBlock
+                    if store.loggedIn { mineBlock }
                     apiEntryCard
                 }
                 .padding(.horizontal, 16)
@@ -112,6 +116,35 @@ struct MineView: View {
         }
         .padding(14)
         .kCard(14)
+    }
+
+    /// 未登录时的轻量登录入口（账号卡片、等级、歌单这些都藏起来）
+    private var loginBanner: some View {
+        Button {
+            onLogin()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "person.crop.circle.badge.plus")
+                    .font(.system(size: 19))
+                    .foregroundColor(T.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("登录酷狗账号")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(T.text)
+                    Text("登录后显示我的歌单、云盘与听歌等级")
+                        .font(.system(size: 11))
+                        .foregroundColor(T.sub)
+                }
+                Spacer(minLength: 0)
+                Text("去登录")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(T.accent)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(T.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var statsDetail: String {
@@ -239,15 +272,17 @@ struct MineView: View {
                 }
                 .buttonStyle(.plain)
             }
-            HStack(spacing: 8) {
-                NavigationLink(destination: ListeningRankView()) {
-                    mineChip("chart.line.uptrend.xyaxis", "听歌排行")
+            if store.loggedIn {
+                HStack(spacing: 8) {
+                    NavigationLink(destination: ListeningRankView()) {
+                        mineChip("chart.line.uptrend.xyaxis", "听歌排行")
+                    }
+                    .buttonStyle(.plain)
+                    NavigationLink(destination: CloudView()) {
+                        mineChip("cloud", "云盘")
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                NavigationLink(destination: CloudView()) {
-                    mineChip("cloud", "云盘")
-                }
-                .buttonStyle(.plain)
             }
         }
     }
