@@ -384,7 +384,7 @@ final class Api {
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 15
-        c.httpAdditionalHeaders = ["User-Agent": "kugou-ios/0.1"]
+        c.httpAdditionalHeaders = ["User-Agent": "Qcmusic/0.1"]
         return URLSession(configuration: c)
     }()
 
