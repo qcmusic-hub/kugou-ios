@@ -108,6 +108,15 @@ struct RankView: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundColor(T.text)
                     .lineLimit(1)
+                if !c.tag.isEmpty {
+                    Text(c.tag)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(T.accent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(T.accent.opacity(0.12), in: Capsule())
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
                 if !c.update.isEmpty {
                     Text(c.update)
@@ -236,12 +245,14 @@ struct RankDetailView: View {
     @State private var loading = false
     @State private var showVols = false
     @State private var showIntro = false
+    @State private var pickYear = 2026
+    @State private var pickVolId = ""
     /// 0 全部 / 1 无损 / 2 有 MV
     @State private var filter = 0
     /// 状态栏高度：头图要顶到屏幕最上沿，返回按钮得自己让开刘海
     @State private var safeTop: CGFloat = 47
-    /// 头图顶边相对滚动容器的位置，滚过头部后导航条要变实底
-    @State private var heroTop: CGFloat = 0
+    /// 头图顶边的屏幕坐标（随滚动变化），用来判断导航条何时变实底
+    @State private var heroY: CGFloat = 0
     @StateObject private var sel = SelectModel()
 
     private var pickedSongs: [Song] { songs.filter { sel.picked.contains($0.hash) } }
@@ -275,7 +286,7 @@ struct RankDetailView: View {
     }
 
     /// 头部滚过导航条底边后，导航条切到实底 + 居中标题
-    private var pinned: Bool { heroTop < (safeTop + 44 - heroH) }
+    private var pinned: Bool { heroY + heroH < safeTop + 44 }
 
     private var navTitle: String {
         guard let v = curVol else { return nameText }
@@ -300,10 +311,9 @@ struct RankDetailView: View {
                 }
                 .padding(.bottom, 156)
             }
-            .coordinateSpace(name: "rank")
             .background(T.bg.ignoresSafeArea())
             .ignoresSafeArea(edges: .top)
-            .onPreferenceChange(RankScrollKey.self) { heroTop = $0 }
+            .onPreferenceChange(RankScrollKey.self) { heroY = $0 }
 
             navBar
         }
@@ -364,6 +374,7 @@ struct RankDetailView: View {
 
                 if !volText.isEmpty {
                     Button {
+                        prepareVolPick()
                         showVols = true
                     } label: {
                         HStack(spacing: 3) {
@@ -386,7 +397,7 @@ struct RankDetailView: View {
         .clipped()
         .background(GeometryReader { g in
             Color.clear.preference(key: RankScrollKey.self,
-                                   value: g.frame(in: .named("rank")).minY)
+                                   value: g.frame(in: .global).minY)
         })
     }
 
@@ -515,6 +526,7 @@ struct RankDetailView: View {
 
     private func tags(for s: Song) -> [String] {
         var out: [String] = []
+        if let t = s.chartTag { out.append(t) }
         if let q = s.quality { out.append(q) }
         if s.hasMV == true { out.append("MV") }
         return out
@@ -604,47 +616,72 @@ struct RankDetailView: View {
 
     // MARK: - 往期 / 介绍
 
+    /// 期数选择：左边年份、右边该年的期数，滚轮选完点确定
     private var volSheet: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(years, id: \.self) { y in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("\(y) 年")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(T.sub)
-                        ForEach(vols.filter { $0.year == y }) { v in
-                            Button {
-                                pick(v)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(v.name)
-                                            .font(.system(size: 15, weight: .medium))
-                                            .foregroundColor(v.id == curVolId ? T.accent : T.text)
-                                        Text(v.date)
-                                            .font(.system(size: 11))
-                                            .foregroundColor(T.sub)
-                                    }
-                                    Spacer(minLength: 0)
-                                    if v.id == curVolId {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 12, weight: .bold))
-                                            .foregroundColor(T.accent)
-                                    }
-                                }
-                                .padding(.vertical, 8)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
+        VStack(spacing: 0) {
+            HStack {
+                Button("取消") { showVols = false }
+                    .font(.system(size: 15))
+                    .foregroundColor(T.sub)
+                    .frame(width: 60, alignment: .leading)
+                Spacer(minLength: 0)
+                Text("期数选择")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(T.text)
+                Spacer(minLength: 0)
+                Button("确定") { confirmVol() }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(T.accent)
+                    .frame(width: 60, alignment: .trailing)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+
+            Divider().opacity(0.5)
+
+            HStack(spacing: 0) {
+                Picker("", selection: $pickYear) {
+                    ForEach(years, id: \.self) { y in
+                        Text("\(y)年").tag(y)
                     }
                 }
+                .pickerStyle(.wheel)
+                .frame(width: 120)
+                .clipped()
+
+                Picker("", selection: $pickVolId) {
+                    ForEach(pickVols) { v in
+                        Text(v.name).tag(v.id)
+                    }
+                }
+                .pickerStyle(.wheel)
+                .frame(maxWidth: .infinity)
+                .clipped()
             }
-            .padding(16)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 12)
+            .frame(height: 216)
         }
         .background(T.bg.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(320)])
+        .onChange(of: pickYear) { y in
+            if let first = vols.first(where: { $0.year == y }) { pickVolId = first.id }
+        }
+    }
+
+    /// 当前选中年份下的期数
+    private var pickVols: [RankVol] {
+        vols.filter { $0.year == pickYear }
+    }
+
+    private func prepareVolPick() {
+        let v = curVol ?? vols.first
+        pickYear = v?.year ?? (years.first ?? 2026)
+        pickVolId = v?.id ?? ""
+    }
+
+    private func confirmVol() {
+        showVols = false
+        if let v = vols.first(where: { $0.id == pickVolId }) { pick(v) }
     }
 
     private var introSheet: some View {

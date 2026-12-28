@@ -19,6 +19,8 @@ struct Song: Identifiable, Equatable, Codable {
     var quality: String? = nil
     /// 有 MV 时显示小标
     var hasMV: Bool? = nil
+    /// 榜单行上的动态小标，如「新上榜」
+    var chartTag: String? = nil
     var id: String { hash }
 }
 
@@ -106,6 +108,10 @@ struct RankCard: Identifiable, Hashable {
     var playCount: Int
     var group: String
     var songs: [RankSongPreview]
+    /// 运营标签，如「有8首上新」（/rank/list 的 extra.resp.rank_tag[].desc）
+    var tag: String = ""
+    var newTotal: Int = 0
+    var allTotal: Int = 0
 }
 
 /// 首页轮播（/pc/diantai 里能跳专辑的那些，即飞牛首页那排「新专辑」）
@@ -539,13 +545,21 @@ final class Api {
                     guard !name.isEmpty else { continue }
                     songs.append(RankSongPreview(rank: i + 1, name: name, singer: sval(sg, "author")))
                 }
+                // extra.resp 里有上新数、全部曲目数和运营标签
+                let resp = oval(oval(it, "extra"), "resp")
+                let newTotal = ival(resp, "new_total")
+                var tag = sval(jobjs(resp, "rank_tag").first, "desc")
+                if tag.isEmpty && newTotal > 0 { tag = "有\(newTotal)首上新" }
                 out.append(RankCard(id: id,
                                     name: sval(it, "rankname"),
                                     cover: coverURL(sval(it, "album_img_9", "img_9", "imgurl"), size: "320"),
                                     update: update,
                                     playCount: ival(it, "play_times"),
                                     group: "\(ival(it, "classify"))",
-                                    songs: songs))
+                                    songs: songs,
+                                    tag: tag,
+                                    newTotal: newTotal,
+                                    allTotal: ival(resp, "all_total")))
             }
             cb(out)
         }
@@ -1027,7 +1041,8 @@ final class Api {
             mixSongId: sval(o, "album_audio_id", "mixsongid", "MixSongID", "ID"),
             albumId: sval(alb, "album_id"),
             quality: rankQuality(info),
-            hasMV: !jobjs(o, "mvdata").isEmpty
+            hasMV: !jobjs(o, "mvdata").isEmpty,
+            chartTag: ival(oval(o, "business"), "rank_count") == 0 ? "新上榜" : nil
         )
     }
 
