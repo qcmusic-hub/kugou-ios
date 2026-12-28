@@ -1,5 +1,6 @@
 import SwiftUI
 import NukeUI
+import UIKit
 
 private struct RankGroup: Identifiable {
     let id: Int
@@ -231,6 +232,8 @@ struct RankDetailView: View {
     @State private var showIntro = false
     /// 0 全部 / 1 无损 / 2 有 MV
     @State private var filter = 0
+    /// 状态栏高度：头图要顶到屏幕最上沿，返回按钮得自己让开刘海
+    @State private var safeTop: CGFloat = 47
     @StateObject private var sel = SelectModel()
 
     private var pickedSongs: [Song] { songs.filter { sel.picked.contains($0.hash) } }
@@ -281,6 +284,7 @@ struct RankDetailView: View {
             .padding(.bottom, 156)
         }
         .background(T.bg.ignoresSafeArea())
+        .ignoresSafeArea(edges: .top)
         .navigationBarHidden(true)
         .overlay(alignment: .top) { topBar }
         .overlay(alignment: .bottom) {
@@ -294,7 +298,10 @@ struct RankDetailView: View {
         .sheet(isPresented: $showIntro) { introSheet }
         .onChange(of: sel.selecting) { v in Player.shared.miniBarHidden = v }
         .onDisappear { Player.shared.miniBarHidden = false }
-        .onAppear(perform: load)
+        .onAppear {
+            if let w = UIApplication.shared.windows.first { safeTop = w.safeAreaInsets.top }
+            load()
+        }
     }
 
     // MARK: - 头部大图
@@ -308,9 +315,11 @@ struct RankDetailView: View {
             }
 
             LinearGradient(stops: [
-                .init(color: T.bg.opacity(0.0), location: 0.0),
-                .init(color: T.bg.opacity(0.06), location: 0.34),
-                .init(color: T.bg.opacity(0.78), location: 0.74),
+                .init(color: Color.black.opacity(0.32), location: 0.0),
+                .init(color: Color.black.opacity(0.10), location: 0.16),
+                .init(color: Color.black.opacity(0.0), location: 0.30),
+                .init(color: Color.black.opacity(0.0), location: 0.46),
+                .init(color: T.bg.opacity(0.70), location: 0.78),
                 .init(color: T.bg, location: 1.0)
             ], startPoint: .top, endPoint: .bottom)
 
@@ -350,14 +359,24 @@ struct RankDetailView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
         }
-        .frame(height: 340)
+        .frame(height: heroH)
         .frame(maxWidth: .infinity)
         .clipped()
     }
 
+    /// 头图高度含状态栏，图片从屏幕最上沿开始
+    private var heroH: CGFloat { 300 + safeTop }
+
+    /// 榜单第一首歌的封面当头部大图，还没拉到歌时用榜单自带的封面兜底
+    private var heroCover: String {
+        if let c = songs.first?.cover, !c.isEmpty { return coverBig(c, size: "1080") }
+        if !meta.cover.isEmpty { return meta.cover }
+        return meta.banner
+    }
+
     @ViewBuilder
     private var bannerImage: some View {
-        let raw = meta.banner.isEmpty ? meta.cover : meta.banner
+        let raw = heroCover
         if let u = URL(string: raw), raw.hasPrefix("http") {
             LazyImage(url: u) { st in
                 if let img = st.image {
@@ -531,7 +550,7 @@ struct RankDetailView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.top, 4)
+        .padding(.top, safeTop + 2)
     }
 
     // MARK: - 往期 / 介绍
