@@ -123,3 +123,58 @@ struct WrapLayout: Layout {
         return (CGSize(width: usedW, height: y + rowH), points)
     }
 }
+
+// MARK: - 滚动偏移读取
+
+/// 直接读所在 UIScrollView 的 contentOffset：SwiftUI 的 Preference + GeometryReader
+/// 在部分层级下拿不到滚动量，头部吸附这类效果用这个更稳。
+struct ScrollOffsetReader: UIViewRepresentable {
+    let onChange: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(frame: .zero)
+        v.backgroundColor = .clear
+        v.isUserInteractionEnabled = false
+        DispatchQueue.main.async { context.coordinator.attach(from: v, attempt: 0) }
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onChange: onChange) }
+
+    final class Coordinator {
+        private let onChange: (CGFloat) -> Void
+        private var token: NSKeyValueObservation?
+        private weak var scrollView: UIScrollView?
+
+        init(onChange: @escaping (CGFloat) -> Void) { self.onChange = onChange }
+
+        func attach(from view: UIView, attempt: Int) {
+            var p: UIView? = view.superview
+            while let cur = p {
+                if let sv = cur as? UIScrollView {
+                    bind(sv)
+                    return
+                }
+                p = cur.superview
+            }
+            guard attempt < 10 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak view] in
+                guard let view = view else { return }
+                self.attach(from: view, attempt: attempt + 1)
+            }
+        }
+
+        private func bind(_ sv: UIScrollView) {
+            guard scrollView !== sv else { return }
+            scrollView = sv
+            token = sv.observe(\.contentOffset, options: [.new, .initial]) { [weak self] sv, _ in
+                let y = sv.contentOffset.y + sv.adjustedContentInset.top
+                DispatchQueue.main.async { self?.onChange(y) }
+            }
+        }
+
+        deinit { token?.invalidate() }
+    }
+}

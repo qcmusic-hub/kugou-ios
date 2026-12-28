@@ -2,12 +2,6 @@ import SwiftUI
 import NukeUI
 import UIKit
 
-/// 头图在滚动容器里的位置：用来判断什么时候把导航条变成实底
-private struct RankScrollKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 private struct RankGroup: Identifiable {
     let id: Int
     let name: String
@@ -251,8 +245,8 @@ struct RankDetailView: View {
     @State private var filter = 0
     /// 状态栏高度：头图要顶到屏幕最上沿，返回按钮得自己让开刘海
     @State private var safeTop: CGFloat = 47
-    /// 头图顶边的屏幕坐标（随滚动变化），用来判断导航条何时变实底
-    @State private var heroY: CGFloat = 0
+    /// 当前滚动偏移（UIScrollView contentOffset.y），用来判断导航条何时变实底
+    @State private var scrollY: CGFloat = 0
     @StateObject private var sel = SelectModel()
 
     private var pickedSongs: [Song] { songs.filter { sel.picked.contains($0.hash) } }
@@ -286,7 +280,7 @@ struct RankDetailView: View {
     }
 
     /// 头部滚过导航条底边后，导航条切到实底 + 居中标题
-    private var pinned: Bool { heroY + heroH < safeTop + 44 }
+    private var pinned: Bool { scrollY > heroH - safeTop - 44 }
 
     private var navTitle: String {
         guard let v = curVol else { return nameText }
@@ -313,7 +307,7 @@ struct RankDetailView: View {
             }
             .background(T.bg.ignoresSafeArea())
             .ignoresSafeArea(edges: .top)
-            .onPreferenceChange(RankScrollKey.self) { heroY = $0 }
+
 
             navBar
         }
@@ -395,9 +389,8 @@ struct RankDetailView: View {
         .frame(height: heroH)
         .frame(maxWidth: .infinity)
         .clipped()
-        .background(GeometryReader { g in
-            Color.clear.preference(key: RankScrollKey.self,
-                                   value: g.frame(in: .global).minY)
+        .background(ScrollOffsetReader { y in
+            if abs(y - scrollY) > 0.4 { scrollY = y }
         })
     }
 
