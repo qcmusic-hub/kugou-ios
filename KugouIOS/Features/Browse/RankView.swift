@@ -2,6 +2,12 @@ import SwiftUI
 import NukeUI
 import UIKit
 
+/// 头图在滚动容器里的位置：用来判断什么时候把导航条变成实底
+private struct RankScrollKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 private struct RankGroup: Identifiable {
     let id: Int
     let name: String
@@ -234,6 +240,8 @@ struct RankDetailView: View {
     @State private var filter = 0
     /// 状态栏高度：头图要顶到屏幕最上沿，返回按钮得自己让开刘海
     @State private var safeTop: CGFloat = 47
+    /// 头图顶边相对滚动容器的位置，滚过头部后导航条要变实底
+    @State private var heroTop: CGFloat = 0
     @StateObject private var sel = SelectModel()
 
     private var pickedSongs: [Song] { songs.filter { sel.picked.contains($0.hash) } }
@@ -266,6 +274,14 @@ struct RankDetailView: View {
         return v.name.isEmpty ? d : "\(d) · \(v.name)"
     }
 
+    /// 头部滚过导航条底边后，导航条切到实底 + 居中标题
+    private var pinned: Bool { heroTop < (safeTop + 44 - heroH) }
+
+    private var navTitle: String {
+        guard let v = curVol else { return nameText }
+        return v.name.isEmpty ? nameText : "\(nameText) \(v.year)年\(v.name)"
+    }
+
     private var years: [Int] {
         var seen: [Int] = []
         for v in vols where !seen.contains(v.year) { seen.append(v.year) }
@@ -273,20 +289,26 @@ struct RankDetailView: View {
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                hero
-                actionRow
-                listHeader
-                rows
-                if songs.isEmpty { Hint(text: loading ? "加载中…" : "这个榜单暂时没有数据") }
+        ZStack(alignment: .top) {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    hero
+                    actionRow
+                    listHeader
+                    rows
+                    if songs.isEmpty { Hint(text: loading ? "加载中…" : "这个榜单暂时没有数据") }
+                }
+                .padding(.bottom, 156)
             }
-            .padding(.bottom, 156)
+            .coordinateSpace(name: "rank")
+            .background(T.bg.ignoresSafeArea())
+            .ignoresSafeArea(edges: .top)
+            .onPreferenceChange(RankScrollKey.self) { heroTop = $0 }
+
+            navBar
         }
-        .background(T.bg.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
         .navigationBarHidden(true)
-        .overlay(alignment: .top) { topBar }
         .overlay(alignment: .bottom) {
             if sel.selecting {
                 SelectActionBar(pickedSongs: pickedSongs) { sel.close() }
@@ -362,6 +384,10 @@ struct RankDetailView: View {
         .frame(height: heroH)
         .frame(maxWidth: .infinity)
         .clipped()
+        .background(GeometryReader { g in
+            Color.clear.preference(key: RankScrollKey.self,
+                                   value: g.frame(in: .named("rank")).minY)
+        })
     }
 
     /// 头图高度含状态栏，图片从屏幕最上沿开始
@@ -513,44 +539,67 @@ struct RankDetailView: View {
         .padding(.top, 4)
     }
 
-    // MARK: - 顶部按钮
+    // MARK: - 固定导航条
 
-    private var topBar: some View {
-        HStack {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Color.black.opacity(0.3), in: Circle())
+    private var navBar: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: safeTop)
+            navBarRow
+        }
+        .background(pinned ? T.bg : Color.clear)
+        .animation(.easeInOut(duration: 0.15), value: pinned)
+    }
+
+    private var navBarRow: some View {
+        ZStack {
+            HStack(spacing: 10) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(pinned ? T.text : .white)
+                        .frame(width: 34, height: 34)
+                        .background(pinned ? Color.clear : Color.black.opacity(0.3), in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 0)
+
+                Menu {
+                    Button {
+                        guard !shown.isEmpty else { return }
+                        player.play(shown, at: 0, from: nameText)
+                    } label: { Label("从头播放", systemImage: "play.fill") }
+                    Button {
+                        player.playNext(shown)
+                    } label: { Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                    Button {
+                        player.enqueue(shown)
+                    } label: { Label("添加到播放队列", systemImage: "text.badge.plus") }
+                    Button {
+                        for s in shown { DL.shared.download(s) }
+                    } label: { Label("下载全部", systemImage: "arrow.down.circle") }
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(pinned ? T.text : .white)
+                        .frame(width: 34, height: 34)
+                        .background(pinned ? Color.clear : Color.black.opacity(0.3), in: Circle())
+                }
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
 
-            Spacer(minLength: 0)
-
-            Menu {
-                Button {
-                    guard !shown.isEmpty else { return }
-                    player.play(shown, at: 0, from: nameText)
-                } label: { Label("从头播放", systemImage: "play.fill") }
-                Button {
-                    player.playNext(shown)
-                } label: { Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") }
-                Button {
-                    player.enqueue(shown)
-                } label: { Label("添加到播放队列", systemImage: "text.badge.plus") }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Color.black.opacity(0.3), in: Circle())
+            if pinned {
+                Text(navTitle)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(T.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 64)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, safeTop + 2)
+        .frame(height: 44)
     }
 
     // MARK: - 往期 / 介绍
