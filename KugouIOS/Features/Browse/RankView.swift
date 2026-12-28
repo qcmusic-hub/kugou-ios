@@ -632,33 +632,75 @@ struct RankDetailView: View {
 
             Divider().opacity(0.5)
 
-            HStack(spacing: 0) {
-                Picker("", selection: $pickYear) {
+            // 年份筛选：横向一个个年份，点哪个看哪年
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
                     ForEach(years, id: \.self) { y in
-                        Text("\(y)年").tag(y)
+                        Button {
+                            pickYear = y
+                        } label: {
+                            Text(verbatim: String(y) + "年")
+                                .font(.system(size: 13, weight: pickYear == y ? .semibold : .regular))
+                                .foregroundColor(pickYear == y ? .white : T.dim)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(pickYear == y ? T.accent : T.fill, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                .pickerStyle(.wheel)
-                .frame(width: 120)
-                .clipped()
-
-                Picker("", selection: $pickVolId) {
-                    ForEach(pickVols) { v in
-                        Text(v.name).tag(v.id)
-                    }
-                }
-                .pickerStyle(.wheel)
-                .frame(maxWidth: .infinity)
-                .clipped()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 216)
+
+            Divider().opacity(0.4)
+
+            // 该年份下的期数列表
+            ScrollView(showsIndicators: false) {
+                LazyVStack(spacing: 0) {
+                    ForEach(pickVols) { v in
+                        Button {
+                            pickVolId = v.id
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text(verbatim: v.name)
+                                    .font(.system(size: 15, weight: pickVolId == v.id ? .semibold : .regular))
+                                    .foregroundColor(pickVolId == v.id ? T.accent : T.text)
+                                Spacer(minLength: 0)
+                                Text(volDate(v))
+                                    .font(.system(size: 12))
+                                    .foregroundColor(T.sub)
+                                if pickVolId == v.id {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 15))
+                                        .foregroundColor(T.accent)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
+                            .background(pickVolId == v.id ? T.accent.opacity(0.08) : Color.clear)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.bottom, 12)
+            }
         }
         .background(T.bg.ignoresSafeArea())
-        .presentationDetents([.height(320)])
+        .presentationDetents([.medium, .large])
         .onChange(of: pickYear) { y in
             if let first = vols.first(where: { $0.year == y }) { pickVolId = first.id }
         }
+    }
+
+    /// 期数后面的日期，去掉「第 N 期 / 更新」这类尾巴
+    private func volDate(_ v: RankVol) -> String {
+        var d = v.date
+        if let r = d.range(of: " 更新") { d.removeSubrange(r) }
+        if let r = d.range(of: " 第") { d.removeSubrange(r) }
+        if let sp = d.firstIndex(of: " ") { d = String(d[..<sp]) }
+        return d
     }
 
     /// 当前选中年份下的期数
