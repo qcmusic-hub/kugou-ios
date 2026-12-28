@@ -1,5 +1,6 @@
 import SwiftUI
 import NukeUI
+import UIKit
 
 /// 评论目标：歌单（/comment/playlist）或歌曲（/comment/music）
 enum CommentTarget {
@@ -269,11 +270,7 @@ struct CommentsView: View {
                     Spacer(minLength: 0)
                 }
 
-                Text(KEmoji.render(c.content))
-                    .font(.system(size: 15))
-                    .foregroundColor(txt)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                commentText(c.content, size: 15)
 
                 if !c.images.isEmpty { images(c.images) }
 
@@ -312,6 +309,13 @@ struct CommentsView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .contentShape(Rectangle())
+        .contextMenu {
+            Button {
+                UIPasteboard.general.string = copyText(c.content)
+            } label: {
+                Label("复制评论", systemImage: "doc.on.doc")
+            }
+        }
     }
 
     /// 图片评论：一张大图，多张 3 列；点开全屏预览
@@ -421,11 +425,7 @@ struct CommentsView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                Text(KEmoji.render(r.content))
-                    .font(.system(size: 14))
-                    .foregroundColor(txt)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                commentText(r.content, size: 14)
                 if !r.images.isEmpty { images(r.images) }
                 HStack(spacing: 8) {
                     Text(shortTime(r.time)).font(.system(size: 10)).foregroundColor(sub)
@@ -434,6 +434,53 @@ struct CommentsView: View {
                 }
             }
         }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button {
+                UIPasteboard.general.string = copyText(r.content)
+            } label: {
+                Label("复制评论", systemImage: "doc.on.doc")
+            }
+        }
+    }
+
+    // MARK: 楼中楼 //@ 引用 & 复制
+
+    /// 酷狗楼中楼格式：「正文//@被回复人:被引用的原评论…」，拆成被回复人 + 自己的正文
+    private func splitQuote(_ raw: String) -> (to: String?, body: String) {
+        guard let r = raw.range(of: "//@") else { return (nil, raw) }
+        let body = String(raw[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let tail = String(raw[r.upperBound...])
+        guard let ci = tail.firstIndex(where: { $0 == ":" || $0 == "：" }) else { return (nil, raw) }
+        let name = String(tail[..<ci]).trimmingCharacters(in: .whitespaces)
+        if name.isEmpty || name.count > 30 { return (nil, raw) }
+        return (name, body)
+    }
+
+    /// 评论正文：有 //@ 引用时排成官方那种「回复 某某：正文」，名字用主题色，引用原文不再堆在正文里
+    @ViewBuilder
+    private func commentText(_ raw: String, size: CGFloat) -> some View {
+        let p = splitQuote(raw)
+        if let to = p.to, !p.body.isEmpty {
+            (Text("回复 ").font(.system(size: size)).foregroundColor(sub)
+             + Text(to).font(.system(size: size, weight: .medium)).foregroundColor(T.accent)
+             + Text("：" + KEmoji.render(p.body)).font(.system(size: size)).foregroundColor(txt))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(KEmoji.render(raw))
+                .font(.system(size: size))
+                .foregroundColor(txt)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// 长按复制出去的纯文本（和屏幕上看到的一致）
+    private func copyText(_ raw: String) -> String {
+        let p = splitQuote(raw)
+        if let to = p.to, !p.body.isEmpty { return "回复 \(to)：\(p.body)" }
+        return raw
     }
 
     // MARK: 底部输入条
