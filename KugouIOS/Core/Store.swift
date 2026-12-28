@@ -55,8 +55,8 @@ final class Store: ObservableObject {
 
     var loggedIn: Bool { !cookie.isEmpty && !userId.isEmpty }
 
-    /// 未登录时走的云端访客代理：服务端替我们补上账号 Cookie
-    static let guestBase = "https://kgg.cunc.top/guest"
+    /// 未登录时走的云端访客站：服务端替我们补上账号 Cookie（独立站点 kgapi.cunc.top）
+    static let guestBase = "https://kgapi.cunc.top"
     /// 访客代理的访问钥匙（只挡爬虫，真正的账号 Cookie 在服务端）
     static let guestKey = "qg_9f3a71c2e85b4d06"
 
