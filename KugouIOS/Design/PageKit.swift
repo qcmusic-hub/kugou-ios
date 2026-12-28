@@ -181,18 +181,6 @@ struct ScrollOffsetReader: UIViewRepresentable {
 
 // MARK: - 底部面板（自己画，避开系统 sheet 的大圆角与左右留白）
 
-/// 只有上面两个角是圆角的形状
-struct TopRoundedShape: Shape {
-    var radius: CGFloat = 18
-
-    func path(in rect: CGRect) -> Path {
-        let path = UIBezierPath(roundedRect: rect,
-                                byRoundingCorners: [.topLeft, .topRight],
-                                cornerRadii: CGSize(width: radius, height: radius))
-        return Path(path.cgPath)
-    }
-}
-
 extension View {
     /// fullScreenCover 里透出底下的页面（iOS 16.4+；更低版本退化为不透明）
     @ViewBuilder

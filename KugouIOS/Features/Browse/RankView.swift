@@ -729,6 +729,15 @@ struct RankDetailView: View {
         if let v = vols.first(where: { $0.id == pickVolId }) { pick(v) }
     }
 
+    /// 期数后面的日期，去掉「第 N 期 / 更新」这类尾巴
+    private func volDate(_ v: RankVol) -> String {
+        var d = v.date
+        if let r = d.range(of: " 更新") { d.removeSubrange(r) }
+        if let r = d.range(of: " 第") { d.removeSubrange(r) }
+        if let sp = d.firstIndex(of: " ") { d = String(d[..<sp]) }
+        return d
+    }
+
     private var introPanel: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.35)
