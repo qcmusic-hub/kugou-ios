@@ -70,6 +70,25 @@ struct Tile: Identifiable {
 }
 
 /// 首页轮播（/pc/diantai 里能跳专辑的那些，即飞牛首页那排「新专辑」）
+/// 榜单卡片里的前三首（/rank/list?withsong=1 → songinfo）
+struct RankSongPreview: Identifiable, Hashable {
+    var rank: Int
+    var name: String
+    var singer: String
+    var id: String { "\(rank)-\(name)" }
+}
+
+/// 榜单卡片：封面 + 榜名 + 更新频率 + 前三首
+struct RankCard: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var cover: String
+    var update: String
+    var playCount: Int
+    var group: String
+    var songs: [RankSongPreview]
+}
+
 struct BannerItem: Identifiable {
     var id: String
     var title: String
@@ -471,13 +490,44 @@ final class Api {
                 return Tile(
                     id: id,
                     name: sval(it, "rankname"),
-                    cover: coverURL(sval(it, "album_img_9", "img_9", "imgurl")),
+                    cover: coverURL(sval(it, "album_img_9", "img_9", "imgurl"), size: "320"),
                     sub: sub,
                     kind: 2,
                     extra: sval(it, "rank_cid"),
                     group: "\(ival(it, "classify"))"
                 )
             })
+        }
+    }
+
+    /// 榜单卡片（带前三首）：/rank/list?withsong=1 → data.info[].songinfo
+    func rankCards(_ cb: @escaping ([RankCard]) -> Void) {
+        get("/rank/list", ["withsong": "1"]) { o in
+            var out: [RankCard] = []
+            for it in jobjs(oval(o, "data"), "info") {
+                let id = sval(it, "rankid")
+                guard !id.isEmpty else { continue }
+                // update_frequency 形如「每天 / 周四 / 每周四更新 / 工作日 / 周五凌晨更新周榜」，有的为空
+                let freq = sval(it, "update_frequency")
+                let update = freq.isEmpty ? ""
+                    : (freq.contains("更新") ? freq
+                       : (freq == "每天" ? "每日更新"
+                          : (freq.hasPrefix("周") ? "每" + freq + "更新" : freq + "更新")))
+                var songs: [RankSongPreview] = []
+                for (i, sg) in jobjs(it, "songinfo").prefix(3).enumerated() {
+                    let name = sval(sg, "songname", "name")
+                    guard !name.isEmpty else { continue }
+                    songs.append(RankSongPreview(rank: i + 1, name: name, singer: sval(sg, "author")))
+                }
+                out.append(RankCard(id: id,
+                                    name: sval(it, "rankname"),
+                                    cover: coverURL(sval(it, "album_img_9", "img_9", "imgurl"), size: "320"),
+                                    update: update,
+                                    playCount: ival(it, "play_times"),
+                                    group: "\(ival(it, "classify"))",
+                                    songs: songs))
+            }
+            cb(out)
         }
     }
 
