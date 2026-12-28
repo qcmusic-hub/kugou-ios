@@ -220,42 +220,69 @@ struct RankDetailView: View {
     let title: String
 
     @EnvironmentObject var player: Player
+    @Environment(\.dismiss) private var dismiss
+
     @State private var songs: [Song] = []
+    @State private var meta = RankMeta()
+    @State private var vols: [RankVol] = []
+    @State private var curVolId = ""
     @State private var loading = false
+    @State private var showVols = false
+    @State private var showIntro = false
+    /// 0 全部 / 1 无损 / 2 有 MV
+    @State private var filter = 0
     @StateObject private var sel = SelectModel()
 
     private var pickedSongs: [Song] { songs.filter { sel.picked.contains($0.hash) } }
 
+    private var shown: [Song] {
+        switch filter {
+        case 1: return songs.filter { $0.quality == "无损" }
+        case 2: return songs.filter { $0.hasMV == true }
+        default: return songs
+        }
+    }
+
+    private var losslessCount: Int { songs.filter { $0.quality == "无损" }.count }
+    private var mvCount: Int { songs.filter { $0.hasMV == true }.count }
+
+    private var nameText: String { meta.name.isEmpty ? title : meta.name }
+
+    private var curVol: RankVol? {
+        if let v = vols.first(where: { $0.id == curVolId }) { return v }
+        return vols.first
+    }
+
+    /// 头部那行「2026-12-27 · 361期」
+    private var volText: String {
+        guard let v = curVol else { return "" }
+        var d = v.date
+        if let r = d.range(of: " 更新") { d.removeSubrange(r) }
+        if let sp = d.firstIndex(of: " ") { d = String(d[..<sp]) }
+        if d.isEmpty { return v.name }
+        return v.name.isEmpty ? d : "\(d) · \(v.name)"
+    }
+
+    private var years: [Int] {
+        var seen: [Int] = []
+        for v in vols where !seen.contains(v.year) { seen.append(v.year) }
+        return seen
+    }
+
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
                 hero
-                ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
-                    SongRow(
-                        song: s,
-                        index: i,
-                        songs: songs,
-                        large: true,
-                        selecting: sel.selecting,
-                        selected: sel.picked.contains(s.hash),
-                        onToggleSelect: { sel.toggle(s.hash) }
-                    )
-                    .padding(.leading, 16)
-                    .padding(.trailing, 16)
-                }
+                actionRow
+                listHeader
+                rows
                 if songs.isEmpty { Hint(text: loading ? "加载中…" : "这个榜单暂时没有数据") }
             }
             .padding(.bottom, 156)
         }
         .background(T.bg.ignoresSafeArea())
-        .kNav(title)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                SelectToolbar(sel: sel, allSongs: songs) {
-                    player.play(songs, at: 0, from: title)
-                }
-            }
-        }
+        .navigationBarHidden(true)
+        .overlay(alignment: .top) { topBar }
         .overlay(alignment: .bottom) {
             if sel.selecting {
                 SelectActionBar(pickedSongs: pickedSongs) { sel.close() }
@@ -263,62 +290,344 @@ struct RankDetailView: View {
             }
         }
         .animation(.easeOut(duration: 0.22), value: sel.selecting)
+        .sheet(isPresented: $showVols) { volSheet }
+        .sheet(isPresented: $showIntro) { introSheet }
         .onChange(of: sel.selecting) { v in Player.shared.miniBarHidden = v }
         .onDisappear { Player.shared.miniBarHidden = false }
-        .onAppear {
-            guard songs.isEmpty, !loading else { return }
-            loading = true
-            Api.shared.rankSongs(rankid: rankid, cid: cid) { list in
-                loading = false
-                songs = list
+        .onAppear(perform: load)
+    }
+
+    // MARK: - 头部大图
+
+    private var hero: some View {
+        ZStack(alignment: .bottomLeading) {
+            GeometryReader { geo in
+                bannerImage
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
             }
+
+            LinearGradient(stops: [
+                .init(color: T.bg.opacity(0.0), location: 0.0),
+                .init(color: T.bg.opacity(0.06), location: 0.34),
+                .init(color: T.bg.opacity(0.78), location: 0.74),
+                .init(color: T.bg, location: 1.0)
+            ], startPoint: .top, endPoint: .bottom)
+
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(nameText)
+                        .font(.system(size: 30, weight: .heavy))
+                        .foregroundColor(T.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Button {
+                        showIntro = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 15))
+                            .foregroundColor(T.sub)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !volText.isEmpty {
+                    Button {
+                        showVols = true
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(volText)
+                                .font(.system(size: 13))
+                                .foregroundColor(T.sub)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(T.sub)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+        }
+        .frame(height: 340)
+        .frame(maxWidth: .infinity)
+        .clipped()
+    }
+
+    @ViewBuilder
+    private var bannerImage: some View {
+        let raw = meta.banner.isEmpty ? meta.cover : meta.banner
+        if let u = URL(string: raw), raw.hasPrefix("http") {
+            LazyImage(url: u) { st in
+                if let img = st.image {
+                    img.resizable().scaledToFill()
+                } else {
+                    bannerPlaceholder
+                }
+            }
+        } else {
+            bannerPlaceholder
         }
     }
 
-    private var hero: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(T.brandGradient)
-                    Image(systemName: "chart.bar.fill")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .frame(width: 74, height: 74)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(title)
-                        .font(.system(size: 20, weight: .heavy))
-                        .foregroundColor(T.text)
-                        .lineLimit(2)
-                    Text(songs.isEmpty ? "实时榜单" : "\(songs.count) 首 · 实时更新")
-                        .font(.system(size: 12))
-                        .foregroundColor(T.dim)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(T.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T.line, lineWidth: 1))
+    private var bannerPlaceholder: some View {
+        ZStack {
+            Rectangle().fill(T.brandGradient)
+            Image(systemName: "chart.bar.fill")
+                .font(.system(size: 38, weight: .bold))
+                .foregroundColor(.white.opacity(0.35))
+        }
+    }
+
+    // MARK: - 播放 / 下载
+
+    private var actionRow: some View {
+        HStack(spacing: 10) {
             Button {
-                guard !songs.isEmpty else { return }
-                player.play(songs, at: 0, from: title)
+                guard !shown.isEmpty else { return }
+                player.play(shown, at: 0, from: nameText)
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Image(systemName: "play.fill").font(.system(size: 13, weight: .bold))
-                    Text("播放全部").font(.system(size: 14, weight: .bold))
+                    Text("播放全部").font(.system(size: 15, weight: .semibold))
                 }
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(T.brandGradient, in: Capsule())
+                .frame(height: 46)
+                .background(T.brandGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
-            .disabled(songs.isEmpty)
-            .opacity(songs.isEmpty ? 0.45 : 1)
+            .disabled(shown.isEmpty)
+            .opacity(shown.isEmpty ? 0.4 : 1)
+
+            Button {
+                guard !shown.isEmpty else { return }
+                for s in shown { DL.shared.download(s) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle").font(.system(size: 14, weight: .semibold))
+                    Text("下载全部").font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundColor(T.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(T.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(shown.isEmpty)
+            .opacity(shown.isEmpty ? 0.4 : 1)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 14)
+        .padding(.top, 4)
+    }
+
+    // MARK: - 歌曲数 + 筛选
+
+    private var listHeader: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("\(shown.count) 首歌曲")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(T.text)
+                Spacer(minLength: 0)
+                Button {
+                    if sel.selecting { sel.close() } else { sel.selecting = true }
+                } label: {
+                    Image(systemName: "checklist")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(sel.selecting ? T.accent : T.sub)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                chip("全部 \(songs.count)", 0)
+                if losslessCount > 0 { chip("无损 \(losslessCount)", 1) }
+                if mvCount > 0 { chip("MV \(mvCount)", 2) }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 18)
+        .padding(.bottom, 4)
+    }
+
+    private func chip(_ text: String, _ value: Int) -> some View {
+        Button {
+            filter = value
+        } label: {
+            Text(text)
+                .font(.system(size: 12, weight: filter == value ? .semibold : .regular))
+                .foregroundColor(filter == value ? T.accent : T.dim)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(filter == value ? T.accent.opacity(0.12) : T.fill, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func tags(for s: Song) -> [String] {
+        var out: [String] = []
+        if let q = s.quality { out.append(q) }
+        if s.hasMV == true { out.append("MV") }
+        return out
+    }
+
+    private var rows: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, s in
+                SongRow(song: s,
+                        index: i,
+                        songs: shown,
+                        source: nameText,
+                        large: true,
+                        ranking: i + 1,
+                        tags: tags(for: s),
+                        selecting: sel.selecting,
+                        selected: sel.picked.contains(s.hash),
+                        onToggleSelect: { sel.toggle(s.hash) })
+                    .padding(.horizontal, 16)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: - 顶部按钮
+
+    private var topBar: some View {
+        HStack {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Color.black.opacity(0.3), in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 0)
+
+            Menu {
+                Button {
+                    guard !shown.isEmpty else { return }
+                    player.play(shown, at: 0, from: nameText)
+                } label: { Label("从头播放", systemImage: "play.fill") }
+                Button {
+                    player.playNext(shown)
+                } label: { Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                Button {
+                    player.enqueue(shown)
+                } label: { Label("添加到播放队列", systemImage: "text.badge.plus") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Color.black.opacity(0.3), in: Circle())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+    }
+
+    // MARK: - 往期 / 介绍
+
+    private var volSheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(years, id: \.self) { y in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("\(y) 年")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(T.sub)
+                        ForEach(vols.filter { $0.year == y }) { v in
+                            Button {
+                                pick(v)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(v.name)
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundColor(v.id == curVolId ? T.accent : T.text)
+                                        Text(v.date)
+                                            .font(.system(size: 11))
+                                            .foregroundColor(T.sub)
+                                    }
+                                    Spacer(minLength: 0)
+                                    if v.id == curVolId {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(T.accent)
+                                    }
+                                }
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .padding(.bottom, 24)
+        }
+        .background(T.bg.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+    }
+
+    private var introSheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(nameText)
+                    .font(.system(size: 20, weight: .heavy))
+                    .foregroundColor(T.text)
+                if !volText.isEmpty {
+                    Text(volText)
+                        .font(.system(size: 12))
+                        .foregroundColor(T.sub)
+                }
+                Text(meta.intro.isEmpty ? "这个榜单暂时没有介绍" : meta.intro)
+                    .font(.system(size: 14))
+                    .foregroundColor(T.text.opacity(0.85))
+                    .lineSpacing(5)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .background(T.bg.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+    }
+
+    // MARK: - 数据
+
+    private func load() {
+        guard songs.isEmpty, !loading else { return }
+        loading = true
+        Api.shared.rankMeta(rankid: rankid) { m in meta = m }
+        Api.shared.rankVols(rankid: rankid) { list in
+            vols = list
+            if curVolId.isEmpty { curVolId = list.first?.id ?? "" }
+        }
+        Api.shared.rankSongs(rankid: rankid, cid: cid) { list in
+            loading = false
+            songs = list
+        }
+    }
+
+    private func pick(_ v: RankVol) {
+        showVols = false
+        guard v.id != curVolId || songs.isEmpty else { return }
+        curVolId = v.id
+        loading = true
+        Api.shared.rankSongs(rankid: rankid, cid: v.id) { list in
+            loading = false
+            filter = 0
+            sel.close()
+            songs = list
+        }
     }
 }

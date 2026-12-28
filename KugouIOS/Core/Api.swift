@@ -15,6 +15,10 @@ struct Song: Identifiable, Equatable, Codable {
     var albumId: String
     /// 已下载时指向沙盒里的本地文件，边下边播/离线播放用
     var localFile: String? = nil
+    /// 榜单行上的音质小标（无损 / HQ），没有就不显示
+    var quality: String? = nil
+    /// 有 MV 时显示小标
+    var hasMV: Bool? = nil
     var id: String { hash }
 }
 
@@ -75,6 +79,22 @@ struct RankSongPreview: Identifiable, Hashable {
     var name: String
     var singer: String
     var id: String { "\(rank)-\(name)" }
+}
+
+/// 榜单详情头部（/rank/info → data）
+struct RankMeta: Hashable {
+    var name: String = ""
+    var cover: String = ""
+    var banner: String = ""
+    var intro: String = ""
+}
+
+/// 榜单往期（/rank/vol → data.info[].vols[]）
+struct RankVol: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var date: String
+    var year: Int
 }
 
 /// 榜单卡片：封面 + 榜名 + 更新频率 + 前三首
@@ -558,6 +578,38 @@ final class Api {
         }
     }
 
+    /// 榜单详情头部：榜名、头图、banner、介绍
+    func rankMeta(rankid: String, _ cb: @escaping (RankMeta) -> Void) {
+        get("/rank/info", ["rankid": rankid]) { o in
+            let d = oval(o, "data")
+            var m = RankMeta()
+            m.name = sval(d, "rankname")
+            m.cover = coverURL(sval(d, "imgurl", "album_img_9"), size: "480")
+            m.banner = coverURL(sval(d, "bannerurl", "banner_9", "share_bg"), size: "1080")
+            m.intro = sval(d, "intro")
+            cb(m)
+        }
+    }
+
+    /// 榜单往期列表：年 → 期（volid 当 rank_cid 传回 /rank/audio 就能取那一期）
+    func rankVols(rankid: String, _ cb: @escaping ([RankVol]) -> Void) {
+        get("/rank/vol", ["rankid": rankid]) { o in
+            var out: [RankVol] = []
+            for y in jobjs(oval(o, "data"), "info") {
+                let year = ival(y, "year")
+                for v in jobjs(y, "vols") {
+                    let id = sval(v, "volid")
+                    guard !id.isEmpty else { continue }
+                    out.append(RankVol(id: id,
+                                       name: sval(v, "volname", "voltitle"),
+                                       date: sval(v, "outer_text", "voltime"),
+                                       year: year))
+                }
+            }
+            cb(out)
+        }
+    }
+
     func rankSongs(rankid: String, cid: String, page: Int = 1, _ cb: @escaping ([Song]) -> Void) {
         get("/rank/audio", ["rankid": rankid, "rank_cid": cid, "page": "\(page)", "pagesize": "100"]) { o in
             cb(self.songList(jobjs(oval(o, "data"), "songlist")) { self.mapRank($0) })
@@ -973,8 +1025,19 @@ final class Api {
             cover: coverURL(sval(tp, "union_cover")),
             albumAudioId: sval(o, "album_audio_id", "mixsongid"),
             mixSongId: sval(o, "album_audio_id", "mixsongid", "MixSongID", "ID"),
-            albumId: sval(alb, "album_id")
+            albumId: sval(alb, "album_id"),
+            quality: rankQuality(info),
+            hasMV: !jobjs(o, "mvdata").isEmpty
         )
+    }
+
+    /// 榜单行音质小标：有无损给无损，否则 320k 给 HQ
+    private func rankQuality(_ info: JO?) -> String? {
+        if ival(info, "filesize_flac", "duration_flac") > 0 || !sval(info, "hash_flac").isEmpty {
+            return "无损"
+        }
+        if !sval(info, "hash_320").isEmpty { return "HQ" }
+        return nil
     }
 
     // MARK: - 评论

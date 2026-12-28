@@ -93,6 +93,10 @@ struct SongRow: View {
     var source: String = "歌曲列表"
     /// 歌单详情那种大行（封面 56）
     var large: Bool = false
+    /// 榜单行左侧的名次（1 起），非空时显示，前三名用主题色
+    var ranking: Int? = nil
+    /// 歌名后面的小标（无损 / HQ / MV）
+    var tags: [String] = []
     /// 多选模式：行首换成选择框，点整行只做勾选
     var selecting: Bool = false
     var selected: Bool = false
@@ -111,6 +115,13 @@ struct SongRow: View {
                     .foregroundColor(selected ? T.accent : T.sub.opacity(0.5))
                     .frame(width: 24)
                     .animation(.easeOut(duration: 0.15), value: selected)
+            }
+
+            if let r = ranking, !selecting {
+                Text("\(r)")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundColor(r <= 3 ? T.accent : T.text.opacity(0.55))
+                    .frame(width: 26, alignment: .center)
             }
 
             KCover(url: song.cover, size: large ? 56 : 44, radius: T.r.thumb)
@@ -133,6 +144,17 @@ struct SongRow: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     Text(song.singer).font(.system(size: large ? 12 : 11)).foregroundColor(T.dim).lineLimit(1)
+                    ForEach(tags.prefix(2), id: \.self) { t in
+                        Text(t)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(t == "无损" ? T.accent : T.sub)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .stroke((t == "无损" ? T.accent : T.sub).opacity(0.5), lineWidth: 0.8)
+                            }
+                    }
                     if song.album.isEmpty == false {
                         Text("·").font(.system(size: large ? 12 : 11)).foregroundColor(T.sub)
                         Text(song.album).font(.system(size: large ? 12 : 11)).foregroundColor(T.sub).lineLimit(1)
