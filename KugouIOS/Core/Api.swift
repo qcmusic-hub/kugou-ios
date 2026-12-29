@@ -418,7 +418,7 @@ final class Api {
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(Store.shared.guestKey, forHTTPHeaderField: "X-Guest-Key")
+        req.setValue(Store.guestKey, forHTTPHeaderField: "X-Guest-Key")
         req.httpBody = body
         session.dataTask(with: req) { data, _, _ in
             var obj: JO?
