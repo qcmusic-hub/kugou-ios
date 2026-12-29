@@ -1135,10 +1135,13 @@ final class Api {
 
     /// 楼层评论（某条评论下的回复）：/comment/floor
     /// special_id 传整串评论的 childrenid，tid 传这条评论自己的 id
-    func floorComments(thread: String, tid: String, page: Int = 1, size: Int = 20,
+    /// resource_type 区分歌单 / 歌曲，否则上游按歌曲的 code 去查歌单楼层会返回空列表
+    func floorComments(thread: String, tid: String, resource: String = "music",
+                       page: Int = 1, size: Int = 20,
                        _ cb: @escaping ([CommentItem], Bool) -> Void) {
         guard !thread.isEmpty, !tid.isEmpty else { cb([], false); return }
         get("/comment/floor", ["special_id": thread, "tid": tid,
+                               "resource_type": resource,
                                "page": "\(page)", "pagesize": "\(size)"]) { o in
             let ok = ival(o, "status") == 1
             cb(self.parseComments(o).1, ok)

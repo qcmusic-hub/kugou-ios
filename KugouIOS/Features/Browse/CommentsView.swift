@@ -380,10 +380,18 @@ struct CommentsView: View {
         openTid = c.tid
         if replies[c.tid] != nil { return }
         loadingTid = c.tid
-        Api.shared.floorComments(thread: c.thread, tid: c.tid) { list, ok in
+        Api.shared.floorComments(thread: c.thread, tid: c.tid, resource: resourceType) { list, ok in
             replies[c.tid] = list
             if !ok { repliesFailed.insert(c.tid) }
             loadingTid = ""
+        }
+    }
+
+    /// 楼层接口要按资源类型取不同的 code：歌单、歌曲
+    private var resourceType: String {
+        switch target {
+        case .playlist: return "playlist"
+        case .music: return "music"
         }
     }
 
