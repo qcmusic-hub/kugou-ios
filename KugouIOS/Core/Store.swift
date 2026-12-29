@@ -55,13 +55,17 @@ final class Store: ObservableObject {
 
     var loggedIn: Bool { !cookie.isEmpty && !userId.isEmpty }
 
-    /// 未登录时走的云端访客站：服务端替我们补上账号 Cookie（独立站点 kgapi.cunc.top）
-    static let guestBase = "https://kgapi.cunc.top"
+    /// 加密网关：访客和登录请求都走这里，服务端解密后再转发给上游
+    static let gatewayBase = "https://kgapi.cunc.top"
+    /// 兼容旧代码里的名字
+    static let guestBase = gatewayBase
     /// 访客代理的访问钥匙（只挡爬虫，真正的账号 Cookie 在服务端）
-    static let guestKey = "qg_9f3a71c2e85b4d06"
+    static let guestKey = "qg_ab483edb62f0d0cc"
 
     private init() {
-        baseUrl = d.string(forKey: "baseUrl") ?? "https://kgg.cunc.top"
+        // 老版本存的是上游地址 kgg.cunc.top，升级后统一改成加密网关
+        let savedBase = d.string(forKey: "baseUrl") ?? ""
+        baseUrl = savedBase.contains("kgapi.cunc.top") ? savedBase : Store.gatewayBase
         cookie = d.string(forKey: "cookie") ?? ""
         userId = d.string(forKey: "userId") ?? ""
         nickname = d.string(forKey: "nickname") ?? ""

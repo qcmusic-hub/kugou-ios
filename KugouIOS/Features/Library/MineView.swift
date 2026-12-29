@@ -477,8 +477,8 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    sectionLabel("接口地址")
-                    TextField("https://kgg.cunc.top", text: $base)
+                    sectionLabel("加密网关地址")
+                    TextField("https://kgapi.cunc.top", text: $base)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.system(size: 13))

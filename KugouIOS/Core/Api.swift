@@ -388,8 +388,6 @@ final class Api {
         return URLSession(configuration: c)
     }()
 
-    /// 登录了就直连自己的接口，没登录走云端访客代理（服务端补账号 Cookie）
-    private var base: String { Store.shared.loggedIn ? Store.shared.baseUrl : Store.guestBase }
     private var cookie: String { Store.shared.cookie }
 
     func get(_ path: String, _ params: [String: String] = [:], _ cb: @escaping (JO?) -> Void) {
@@ -397,38 +395,50 @@ final class Api {
     }
 
     private func request(_ path: String, _ params: [String: String], guest: Bool, _ cb: @escaping (JO?) -> Void) {
-        let root = guest ? Store.guestBase : Store.shared.baseUrl
-        guard var comp = URLComponents(string: root + path) else {
+        // 请求参数和登录 Cookie 都放进加密信封，URL 里不再出现任何接口参数
+        let payload: [String: Any] = [
+            "path": path,
+            "params": params,
+            "cookie": guest ? "" : cookie
+        ]
+        let env: Gateway.Envelope
+        do {
+            env = try Gateway.seal(payload)
+        } catch {
             cb(nil)
             return
         }
-        comp.queryItems = params.filter { !$0.value.isEmpty }.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let url = comp.url else {
+        let raw = Store.shared.baseUrl.trimmingCharacters(in: .whitespaces)
+        let root = raw.isEmpty ? Gateway.base : raw.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: root + Gateway.path),
+              let body = try? JSONEncoder().encode(env) else {
             cb(nil)
             return
         }
-        // 无损转码首次要现下载 + ffmpeg 编码，给足超时
         var req = URLRequest(url: url, timeoutInterval: 120)
-        if guest {
-            req.setValue(Store.guestKey, forHTTPHeaderField: "X-Guest-Key")
-        } else if !cookie.isEmpty {
-            // 上游有些接口（如 /user/history）只认 Header 里的 Cookie，塞 query 会 20017/502，
-            // 所以两个头都带上
-            req.setValue(cookie, forHTTPHeaderField: "Cookie")
-            req.setValue(cookie, forHTTPHeaderField: "Authorization")
-        }
-        session.dataTask(with: req) { data, resp, _ in
-            if let http = resp as? HTTPURLResponse {
-                let lines = http.allHeaderFields.compactMap { k, v -> String? in
-                    let key = "\(k)".lowercased()
-                    guard key == "set-cookie", let s = v as? String else { return nil }
-                    return s
-                }
-                if !lines.isEmpty { self.mergeCookies(lines) }
-            }
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(Store.shared.guestKey, forHTTPHeaderField: "X-Guest-Key")
+        req.httpBody = body
+        session.dataTask(with: req) { data, _, _ in
             var obj: JO?
-            if let data = data, let o = try? JSONSerialization.jsonObject(with: data) as? JO {
-                obj = o
+            if let data = data,
+               let env = try? JSONDecoder().decode(Gateway.Envelope.self, from: data),
+               let plain = try? Gateway.open(env),
+               let raw = try? JSONSerialization.jsonObject(with: plain),
+               let o = raw as? JO {
+                // 登录接口的 Set-Cookie 由网关塞进密文里返回
+                if let lines = o["setCookie"] as? [String], !lines.isEmpty {
+                    self.mergeCookies(lines)
+                }
+                if let j = o["json"] as? JO {
+                    obj = j
+                } else if let t = o["text"] as? String,
+                          let d = t.data(using: .utf8),
+                          let rawText = try? JSONSerialization.jsonObject(with: d),
+                          let parsed = rawText as? JO {
+                    obj = parsed
+                }
             }
             DispatchQueue.main.async { cb(obj) }
         }.resume()

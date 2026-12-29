@@ -76,7 +76,7 @@ struct LoginView: View {
         VStack(spacing: 14) {
             field("token", text: $token, secure: true, icon: "key.fill")
             field("userid", text: $userid, secure: false, icon: "person.fill")
-            field("接口地址", text: $base, secure: false, icon: "link")
+            field("加密网关地址", text: $base, secure: false, icon: "link")
 
             if !err.isEmpty {
                 Text(err)
