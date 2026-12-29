@@ -401,13 +401,14 @@ final class Api {
             "params": params,
             "cookie": guest ? "" : cookie
         ]
-        let env: Gateway.Envelope
+        let sealed: Gateway.Sealed
         do {
-            env = try Gateway.seal(payload)
+            sealed = try Gateway.seal(payload)
         } catch {
             cb(nil)
             return
         }
+        let env = sealed.env
         let raw = Store.shared.baseUrl.trimmingCharacters(in: .whitespaces)
         let root = raw.isEmpty ? Gateway.base : raw.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: root + Gateway.path),
@@ -424,7 +425,7 @@ final class Api {
             var obj: JO?
             if let data = data,
                let env = try? JSONDecoder().decode(Gateway.Envelope.self, from: data),
-               let plain = try? Gateway.open(env),
+               let plain = try? Gateway.open(env, respKey: sealed.respKey),
                let raw = try? JSONSerialization.jsonObject(with: plain),
                let o = raw as? JO {
                 // 登录接口的 Set-Cookie 由网关塞进密文里返回
