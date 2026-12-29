@@ -178,12 +178,19 @@ final class Player: ObservableObject {
     var currentIndex: Int { index }
     private let av = AVPlayer()
     private var timer: Timer?
+    /// 换歌/切音质时给网络请求留出后台时间，避免音频空档被系统挂起
+    private var bgTask: UIBackgroundTaskIdentifier = .invalid
     private var endObserver: NSObjectProtocol?
     /// 换歌/切音质后预约的「就绪再定位」：不等整首下载，item 首帧就绪即补做 seek
     private var pendingSeek: Double?
     private var pendingSeekDeadline: Date?
-    /// 封面缓存，锁屏信息每秒刷新时不用重复下载
-    private var artCache: [String: UIImage] = [:]
+    /// 封面缓存，锁屏信息每秒刷新时不用重复下载；用 NSCache 限制数量，避免后台被内存压力杀掉
+    private let artCache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 12
+        c.totalCostLimit = 24 * 1024 * 1024
+        return c
+    }()
     /// 队列放到尾时的续歌方式（电台/私人 FM 用），返回新歌就接着放
     var refill: ((@escaping ([Song]) -> Void) -> Void)?
     /// 云盘这类不走 /song/url 的歌：先解析好直链，下一次 load 直接用
@@ -203,8 +210,7 @@ final class Player: ObservableObject {
     private var lastPushedLine = ""
 
     private init() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        activateAudioSession()
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main
         ) { [weak self] _ in
@@ -222,7 +228,7 @@ final class Player: ObservableObject {
             } else {
                 let opt = (n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
                     .flatMap { AVAudioSession.InterruptionOptions(rawValue: $0) }
-                try? AVAudioSession.sharedInstance().setActive(true)
+                self.activateAudioSession()
                 if opt?.contains(.shouldResume) == true, self.current != nil {
                     self.av.play()
                     self.playing = true
@@ -230,8 +236,39 @@ final class Player: ObservableObject {
                 self.updateNowPlaying()
             }
         }
+        // 音频服务被系统重启（切换输出设备、系统音频进程重启）后重新激活，否则会静音并被挂起
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.activateAudioSession()
+            self?.updateNowPlaying()
+        }
         DispatchQueue.main.async { UIApplication.shared.beginReceivingRemoteControlEvents() }
         setupRemote()
+    }
+
+    private func activateAudioSession() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playback, mode: .default)
+        try? s.setActive(true)
+    }
+
+    /// 收到内存警告时清掉封面缓存，锁屏封面下次刷新时再拉
+    func trimMemory() {
+        artCache.removeAllObjects()
+    }
+
+    private func beginLoadTask() {
+        endLoadTask()
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "loadSong") { [weak self] in
+            self?.endLoadTask()
+        }
+    }
+
+    private func endLoadTask() {
+        guard bgTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(bgTask)
+        bgTask = .invalid
     }
 
     // MARK: 播放控制
@@ -276,6 +313,7 @@ final class Player: ObservableObject {
 
     private func load() {
         let song = queue[index]
+        activateAudioSession()
         // 换歌时清掉上一次跳转的挂起状态，避免新歌进度被冻住
         seeking = false
         seekToken += 1
@@ -324,8 +362,10 @@ final class Player: ObservableObject {
             startFile(u)
             return
         }
+        beginLoadTask()
         Api.shared.songUrl(hash: song.hash) { [weak self] url in
             guard let self = self else { return }
+            self.endLoadTask()
             self.loading = false
             guard let s = url, let u = URL(string: s) else {
                 self.playing = false
@@ -343,6 +383,7 @@ final class Player: ObservableObject {
 
     /// 本地文件直接播（已下载的歌，断网也能放）
     private func startFile(_ u: URL) {
+        activateAudioSession()
         av.replaceCurrentItem(with: AVPlayerItem(url: u))
         av.play()
         playing = true
@@ -373,11 +414,15 @@ final class Player: ObservableObject {
     /// 用当前歌曲重新拉流（切换音质等）；本地已下载文件不换源
     func reloadCurrent(keepPosition: Bool) {
         guard let song = current else { return }
+        activateAudioSession()
         let pos = keepPosition ? rawTime : 0
         let filePath = song.localFile ?? DL.path(hash: song.hash)
         if FileManager.default.fileExists(atPath: filePath) { return }
+        beginLoadTask()
         Api.shared.songUrl(hash: song.hash) { [weak self] url in
-            guard let self = self, self.current?.hash == song.hash else { return }
+            guard let self = self else { return }
+            self.endLoadTask()
+            guard self.current?.hash == song.hash else { return }
             guard let s = url, let u = URL(string: s) else {
                 self.playing = false
                 return
@@ -407,6 +452,7 @@ final class Player: ObservableObject {
             av.pause()
             playing = false
         } else {
+            activateAudioSession()
             av.play()
             playing = true
             startTimer()
@@ -425,9 +471,11 @@ final class Player: ObservableObject {
         // 顺序播放到队列末尾：有续歌方式就补一批，补不到再回到开头
         if auto, repeatMode == 0, index >= queue.count - 1, let more = refill, !refilling {
             refilling = true
+            beginLoadTask()
             let before = queue.count
             more { [weak self] list in
                 guard let self = self else { return }
+                self.endLoadTask()
                 self.refilling = false
                 var seen = Set(self.queue.map { $0.hash })
                 for s in list where !seen.contains(s.hash) {
@@ -667,7 +715,7 @@ final class Player: ObservableObject {
         if #available(iOS 13.0, *) {
             MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
         }
-        if let img = artCache[s.hash] {
+        if let img = artCache.object(forKey: s.hash as NSString) {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
             MPNowPlayingInfoCenter.default().nowPlayingInfo = info
             return
@@ -675,7 +723,7 @@ final class Player: ObservableObject {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         loadArtwork(s) { [weak self] img in
             guard let self = self, let img = img, self.current?.hash == s.hash else { return }
-            self.artCache[s.hash] = img
+            self.artCache.setObject(img, forKey: s.hash as NSString, cost: Int(img.size.width * img.size.height * 4))
             self.updateNowPlaying()
         }
     }
@@ -719,8 +767,7 @@ final class Player: ObservableObject {
 
     /// 回到前台 / 被锁屏卡片拉起时，重新接管音频会话并把锁屏信息刷一遍
     func awaken() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        activateAudioSession()
         guard current != nil else { return }
         lastPushedLine = ""
         updateNowPlaying()

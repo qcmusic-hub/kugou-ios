@@ -10,9 +10,16 @@ struct KugouApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        // 封面图缓存：内存 300 张 / 200MB，磁盘缓存由 Nuke 默认落在 Caches 目录
-        ImageCache.shared.countLimit = 300
-        ImageCache.shared.costLimit = 200 * 1024 * 1024
+        // 封面图缓存：后台播放时系统对内存更敏感，内存缓存压到 120 张 / 60MB
+        ImageCache.shared.countLimit = 120
+        ImageCache.shared.costLimit = 60 * 1024 * 1024
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil, queue: .main
+        ) { _ in
+            ImageCache.shared.removeAll()
+            Player.shared.trimMemory()
+        }
     }
 
     var body: some Scene {
@@ -23,7 +30,7 @@ struct KugouApp: App {
                 // 锁屏 / 控制中心点回来（或被系统从后台拉起）时重新接管音频会话，
                 // 否则会话被降级后锁屏卡片会停在旧状态、再点也唤不回
                 .onChange(of: scenePhase) { phase in
-                    if phase == .active { Player.shared.awaken() }
+                    if phase == .active || phase == .background { Player.shared.awaken() }
                 }
         }
     }
